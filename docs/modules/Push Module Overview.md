@@ -1,6 +1,14 @@
 # Push Module - Functional Overview
 
-## Supabase-Modernisierungsvertrag — D32 technisch ausgerollt
+## Produktiver Incidents-Zeitgeber
+
+Supabase Cron ruft `midas-incidents-scheduler` mit einer kurzlebigen
+Einmalfreigabe auf. Die Vermittlung verwendet den bereits benannten
+Scheduler-Schlüssel am fest gebundenen Fachhandler `midas-incident-push`.
+Der bisherige GitHub-Zeittrigger und beide GitHub-Dispatchs sind stillgelegt.
+[Betriebs- und Rückweg](../qa/runbooks/incidents-scheduler-cutover.md)
+
+## Historischer Supabase-Modernisierungsvertrag D32
 
 Der folgende Vertrag ist unter D32 für die acht Backendfunctions ausgerollt.
 Incident verwendet verify_jwt=false zusammen mit dem strikten Handlerguard;
@@ -35,8 +43,9 @@ Status-Hinweis:
   - `reminder`
   - `incident`
 - Lokal und extern sprechen denselben Typ-/Severity-/Tag-Vertrag.
-- Off-App-Push laeuft ueber GitHub Actions plus Edge Function im versionierten Backend-Source.
-- Deployed Stand: `midas-incident-push` Version 17.
+- Off-App-Push läuft über Supabase Cron und die Edge Functions im
+  versionierten Backend-Source. Der Fachhandler stand bei der Umstellung
+  auf v32, die Vermittlung auf v1.
 - Browser/PWA ist der Reminder-Push-Master.
 - Android-WebView/Shell ist Widget-/Sync-/Auth-Surface und kein verlaesslicher Reminder-Push-Kanal.
 - Technische Diagnose-Pushes laufen getrennt von Medication-/BP-Dedupe und schalten keine lokale Suppression frei.
@@ -73,7 +82,8 @@ Related docs:
 | `app/modules/touchlog/index.js` | sichtbare Push-Wartung im Touchlog |
 | `app/diagnostics/devtools.js` | Thin Bootstrap fuer Touchlog-Initialisierung |
 | `app/modules/intake-stack/medication/index.js` | Medication-Read-Model mit offenen `slots[]` und `slot_type` |
-| `.github/workflows/incidents-push.yml` | gezielte UTC-Ticks fuer Off-App-Push rund um die produktiven Schwellen |
+| `sql/28_Incidents_Push_Scheduler.sql` | ein privater Zeitjob mit Wiener Fensterauswertung |
+| `backend/supabase/functions/midas-incidents-scheduler/index.ts` | beansprucht einen Tick und speichert den reduzierten Laufbefund |
 | `backend/supabase/functions/midas-incident-push/index.ts` | Remote-Push-Pfad, Dedupe, Delivery, Health-Updates |
 | `backend/supabase/functions/midas-incident-push/request-contract.ts` | Reiner Request-Parser und Guard-Vertrag fuer Trigger, Modus, Dry-Run und Zeitoverride |
 | `backend/supabase/functions/midas-incident-push/request-contract_test.ts` | Dauerhafte Deno-Regressionstests fuer den Request-Vertrag |
@@ -129,7 +139,7 @@ Related docs:
 - `bp:changed`
 - `visibilitychange`
 - lokaler Minutentick
-- externer GitHub-Action-Tick zu gezielten UTC-Zeitpunkten rund um die produktiven Schwellen
+- Supabase Cron an den Wiener Schwellen und jeweils zehn Minuten später
 
 ### 4.3 Verarbeitung lokal
 
@@ -149,11 +159,11 @@ Related docs:
 
 ### 4.4 Verarbeitung remote
 
-- GitHub Actions ist nur Taktgeber.
-- Der Workflow laeuft nicht mehr als 30-Minuten-Dauerlauf, sondern gezielt rund um die relevanten Medication-/BP-Schwellen.
-- Die Cron-Zeiten sind in UTC gesetzt und decken CET/CEST fuer `Europe/Vienna` ab.
-- Die Edge Function entscheidet in `Europe/Vienna`, was aktuell faellig ist.
-- Manuelle Workflow-Runs koennen `mode=diagnostic` senden.
+- Cron prüft die Termine in `Europe/Vienna`, unabhängig von der globalen
+  UTC-Zeitbasis. Der Fachhandler bewertet die aktuelle Fälligkeit.
+- Der reguläre Scheduler sendet `scheduler/incidents/all`. Ein produktiver
+  Diagnose-Push benötigt eine gesonderte Freigabe und einen kontrollierten
+  Empfängerscope.
 - `mode=diagnostic` sendet einen technischen Test-Push, schreibt nur `last_diagnostic_*` und beruehrt keine fachliche Dedupe-Tabelle.
 - Ein explizites Request-Feld `now` ist nur zusammen mit `dry_run = true`
   erlaubt. Der Guard laeuft vor User-Aufloesung, fachlichen Reads, Push-Send
@@ -197,7 +207,7 @@ Related docs:
   - `showNotification(...)` ueber Service Worker Registration
   - Fallback `Notification API`
 - Remote:
-  - Web Push ueber Edge Function und GitHub Actions Takt
+  - Web Push über Edge Functions im Supabase-Cron-Takt.
 - Tags:
   - `midas-reminder-<type>-<dayIso>`
   - `midas-incident-<type>-<dayIso>`
@@ -244,8 +254,9 @@ Related docs:
   - Der reale Transport wird durch Systemnotification, Edge-Function-Result und Remote-Health-Felder bewertet.
 - `Zustellung noch nicht gesund` ist der Warnzustand fuer echten Failure, Failure-Counter oder deaktivierte Remote-Subscription.
 - Service Worker behaelt Legacy-Fallbacks fuer alte Payloads ohne `data.severity`.
-- Scheduler-Jitter bleibt ein bewusster Tradeoff; die gezielte Kadenz reduziert unnoetige Action-Runs, ohne die fachliche Entscheidung aus der Edge Function zu verschieben.
-- Workflow-HTTP-Fehler schlagen durch `curl --fail-with-body` sichtbar fehl.
+- Das private Laufregister hält Termin, HTTP-Status und Ergebnisklasse fest.
+  Ein unklarer begonnener Aufruf sperrt Folgeticks. Verpasste historische
+  Ticks werden ausgelassen.
 - Die Edge-Function-Response enthaelt Run-Kontext, lokale Bewertungszeit, `results`, `skipped`-Gruende und ausgelieferte bzw. fehlgeschlagene Events.
 - Erfolgreich oder teilweise erfolgreich gesendete Incident-/Reminder-Events enthalten sichere `acceptedSubscriptions`- und `failedSubscriptions`-Listen.
 - Vollstaendig fehlgeschlagene Events werden in der top-level `failed`-Liste mit sicherer Subscription-Zusammenfassung dokumentiert.
@@ -302,7 +313,7 @@ Langfristiges Nutzungsziel:
 
 Warum dieser Future Hook existiert:
 
-- GitHub Actions plus Web Push bleiben ein Best-Effort-Fangnetz.
+- Supabase Cron und Web Push bleiben ein Best-Effort-Fangnetz.
 - Eine Zustellung hängt gleichzeitig von Scheduler, Netzwerk, Push-Dienst,
   Browser/PWA und Android-Energiesparregeln ab.
 - Die bestehende Android-Shell kann langfristig eine eng begrenzte native
@@ -369,12 +380,13 @@ Bis dahin gilt:
   - Medication- und BP-Events
   - `push_subscriptions`
   - `push_notification_deliveries`
-  - Edge Function und GitHub Actions
+  - Edge Functions und Supabase Cron
 - Dependencies (soft):
   - Browser Notification Permission
 - Known risks:
   - Schedule-Jitter
-  - bei Aenderungen an Medication-/BP-Schwellen muss die GitHub-Action-Kadenz mitgeprueft werden
+  - Änderungen an Medication-/BP-Schwellen erfordern einen Abgleich mit der
+    Wiener Cron-Kadenz.
   - fehlende erste Remote-Erfolgsbestaetigung haelt lokale Push-Suppression aus
   - Remote-Erfolge aelter als 7 Tage unterdruecken lokale Fallbacks nicht mehr
   - mehrere/alte Subscriptions koennen die Touchlog-Health-Anzeige temporaer nervoes wirken lassen, obwohl Push transportseitig funktioniert
@@ -391,7 +403,7 @@ Bis dahin gilt:
 - `sql/15_Push_Subscriptions.sql` muss produktiv eingespielt sein.
 - `sql/18_Push_Data_Hygiene.sql` wird separat und nur nach Owner-Freigabe
   provisioniert. Es darf nicht Teil eines automatischen App-Bootstraps sein.
-- Workflow [`.github/workflows/incidents-push.yml`](../../.github/workflows/incidents-push.yml) muss auf dem GitHub-Default-Branch liegen.
+- Der damalige Workflow lag unter `.github/workflows/incidents-push.yml`.
 - Der Workflow nutzt gezielte UTC-Ticks statt `*/30`:
   - `17,37 8,9,10,11,12,13,14,15,18,19,20,21,22 * * *`
 - Regulaer sind das 26 geplante Runs pro Tag statt vorher 48 Runs pro Tag.

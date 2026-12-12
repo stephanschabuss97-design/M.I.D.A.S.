@@ -157,17 +157,18 @@ Diese Suite besitzt aktuelle, statuslose Regressionstests mit dem Präfix
 ### PT-010 - Scheduler-Vertrag bleibt gezielt und nachvollziehbar
 
 - Vertrag: [Push Module Overview](<../modules/Push Module Overview.md>)
-- Ebene: static
+- Ebene: local-runtime
 - Ausführung: automated
-- Wirkung: read-only
-- Voraussetzung: Workflow und Edge-Function-Request-Contract liegen im Repo vor.
-- Aktion: Cron-Ausdrücke, `workflow_dispatch`, Requestfenster und User-Auflösung
-  gegeneinander prüfen.
-- Erwartung: Es gibt 26 reguläre Runs pro Tag plus manuelle Smokes; Scheduler
-  sendet `window=all`; modernisierter Caller benötigt exakt benannten apikey
-  und übereinstimmenden festen Serverowner. Ein Bodyowner ersetzt diesen nie.
-  Workflow/Store/Function werden nur im gemeinsam freigegebenen G3-Fenster geändert.
-- Invalidiert durch: Workflow-Cron, Dispatch-Inputs, Payload oder User-Auflösung.
+- Wirkung: disposable, mit kontrollierter Uhrzeit und Testschlüsseln.
+- Voraussetzung: SQL 28, Edge-Vermittlung und Request-Contract sind vorhanden.
+- Aktion: Wiener Erst- und Zweitticks im Sommer und Winter abgleichen. Je einen
+  synthetischen Medikations- und BP-Fall über die neue Aufrufgrenze auswerten.
+- Erwartung: Ein Job mit je zwei Fachprüfungen pro Wiener Schwelle. Der Auftrag
+  ist einmalig beanspruchbar. Die Vermittlung behält `scheduler/incidents/all`
+  und den direkten Named-Key-Vertrag am fest gebundenen Fachhandler bei. Ein
+  ungeklärter Aufruf sperrt Folgeticks.
+- Invalidiert durch: Takt, Cron-Prozedur, Aufrufgrenze, Payload oder Rückweg.
+- Runbook: [Incidents-Zeitgeber](runbooks/incidents-scheduler-cutover.md)
 
 ### PT-011 - Push-Hygiene schützt aktive Subscriptions
 

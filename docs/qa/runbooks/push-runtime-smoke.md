@@ -8,11 +8,11 @@ lokale Suppression und Scheduler-Erfolg.
 
 ## Voraussetzungen
 
-- `deno check` und zugehörige Tests der Function sind grün.
-- `gh auth status` ist grün und die Workflow-Datei
-  `.github/workflows/incidents-push.yml` wurde gelesen.
-- PWA-Push ist auf dem kontrollierten Owner-Gerät aktiv.
-- Kein Secret wird in Console, Evidence oder Screenshot ausgegeben.
+- `deno check` und die betroffenen Tests der Function sind grün.
+- Der aktive Zeitgeber und das private Statusregister sind laut
+  [Zeitgeber-Runbook][scheduler] identifiziert.
+- Für einen Diagnose-Push steht ein kontrollierter Empfänger fest. Ausgabe,
+  Evidence und Screenshots enthalten ausschließlich freigegebene Statusdaten.
 
 ## Wirkung
 
@@ -23,44 +23,23 @@ lokale Suppression und Scheduler-Erfolg.
 
 ## Owner-Gate
 
-Vor jedem `gh workflow run` ist eine explizite Owner-Freigabe erforderlich.
-Incident-Modus benötigt eine zweite, ausdrückliche Freigabe; Diagnosefreigabe
-deckt ihn nicht ab.
+Der reguläre produktive Termin benötigt die Cron-Aktivierungsfreigabe. Ein
+manueller produktiver Diagnose- oder Incident-Aufruf benötigt jeweils eine
+eigene ausdrückliche Freigabe für Ziel, Modus und Empfängerscope. Die beiden
+früheren GitHub-Dispatchs sind stillgelegt.
 
 ## Ablauf
 
-1. Statisch prüfen:
-
-   ```powershell
-   deno check backend/supabase/functions/midas-incident-push/index.ts
-   gh auth status
-   gh workflow view "Incidents Push"
-   ```
-
-2. Nach Owner-Freigabe den isolierten Diagnosepfad starten:
-
-   ```powershell
-   gh workflow run "Incidents Push" --ref main `
-     -f mode=diagnostic -f window=all
-   gh run list --workflow "Incidents Push" --limit 5
-   gh run watch <run-id> --exit-status
-   gh run view <run-id> --log
-   ```
-
-3. Zustellung am Owner-Gerät und Touchlog-Einordnung prüfen.
-4. Sicherstellen, dass der Diagnosepfad keine fachliche Incident-Delivery als
-   erfolgreichen Medication- oder BP-Incident wertet.
-5. Incident-Modus nur bei separater Freigabe und fachlich kontrolliertem
-   Zeitfenster ausführen:
-
-   ```powershell
-   $window = "all" # alternativ: med oder bp
-   gh workflow run "Incidents Push" --ref main `
-     -f mode=incidents -f "window=$window"
-   ```
-
-6. Workflow-Erfolg und Edge-Response gemeinsam bewerten; ein grüner GitHub-Job
-   allein ist kein Beleg für fachliche Zustellung.
+1. Einen regulären Supabase-Termin gemäß [Zeitgeber-Runbook][scheduler]
+   anhand des reduzierten Registerauszugs bis zur Auswertung verfolgen.
+2. Für den isolierten Desktop-Pfad ein frisches Browserprofil und die
+   produktive Worker-Datei auf Loopback verwenden. Synthetische Fachmeldung,
+   Browserregistrierung und sichtbaren Systemhinweis separat erfassen.
+3. Einen gesondert freigegebenen Diagnose-Push ausschließlich über den
+   kontrollierten Operatorpfad am fest gebundenen Fachhandler auslösen.
+   Bei unklarem Empfängerscope bleibt der produktive Diagnoseversuch offen.
+4. Bei sichtbarer Zustellung die Darstellung am Zielgerät und Touchlog
+   prüfen. Der Diagnosepfad aktualisiert nur seine Diagnose-Metadaten.
 
 ## Erwartung
 
@@ -71,7 +50,7 @@ deckt ihn nicht ab.
 
 ## Abbruchbedingungen
 
-- Workflow-Inhalt, Function-Stand oder Projektziel ist unklar.
+- Zeitgeber, Function-Stand, Projektziel oder Empfängerscope ist unklar.
 - Owner-Freigabe fehlt.
 - Ein Secret erscheint in Ausgabe oder Evidence.
 - Diagnosemodus würde fachliche Zustände schreiben oder fremde Geräte erreichen.
@@ -84,5 +63,7 @@ unerwarteter Wirkung keine Wiederholung starten, sondern den Lauf dokumentieren.
 
 ## Evidence
 
-Datum, Commit, Workflow-Run-ID, Modus, Window, Edge-Response-Kategorie und
-Gerätebeobachtung in Roadmap oder Evidence erfassen. Keine Roh-Secrets kopieren.
+Datum, Commit, Cron-Run-ID oder technische Korrelation, Ergebnisklasse und
+separate Gerätebeobachtung in der Evidence erfassen.
+
+[scheduler]: incidents-scheduler-cutover.md

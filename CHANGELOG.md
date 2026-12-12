@@ -14,6 +14,11 @@ erhalten.
 
 ### Maintenance
 
+- ZEIT-EX-01 verlegt den Zeitgeber für Medikations- und Blutdruckerinnerungen
+  von GitHub Actions nach Supabase. Der neue Job prüft die Wiener Termine,
+  hält nur reduzierte Laufbefunde fest und sperrt Folgeticks bei unklarem
+  Ausgang. Die bisherigen GitHub-Dispatchs sind stillgelegt.
+
 - NOMOS-EX-02: Gemeinsame QA-Kriterien direkt und prospektiv an
   `NOMOS-QA / 2026-10-15 / E01` gebunden. Lokale Test-IDs, Suiteowner,
   ausdrückliche Pflichtfelder je Test sowie medizinische und Ownergrenzen

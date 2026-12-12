@@ -368,3 +368,7 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 # Named-key authentication is enforced by the strict Incident handler.
 [functions.midas-incident-push]
 verify_jwt = false
+
+# The relay verifies a one-time Cron grant against the project's database.
+[functions.midas-incidents-scheduler]
+verify_jwt = false

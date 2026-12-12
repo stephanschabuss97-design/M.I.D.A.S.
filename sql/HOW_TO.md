@@ -7,6 +7,19 @@ status: draft
 
 Explain how SQL scripts in `sql/` are structured, how to run them safely, and how to add new module scripts in a consistent style.
 
+## Produktiver Incidents-Zeitgeber
+
+[`28_Incidents_Push_Scheduler.sql`](28_Incidents_Push_Scheduler.sql) wurde
+einmal produktiv ausgeführt. Die Provisionierung erstellt den Einzeljob
+inaktiv. Seine Aktivierung hat eine eigene Freigabe. Der Job prüft mit
+`Europe/Vienna` und verändert die globale Cron-Zeitzone nicht. Das private
+Schema enthält `http` und das Laufregister. Lediglich die beiden begrenzten
+RPCs werden für `service_role` freigegeben.
+
+Der [Cutover und Rückweg](../docs/qa/runbooks/incidents-scheduler-cutover.md)
+führt die getrennten Schritte. [Rückbau-SQL](28_Incidents_Push_Scheduler_Rollback.sql)
+gilt erst nach freigegebener Pause und geklärten Aufrufen.
+
 ## Productive C4 Protein Relevance (2026-10-03)
 
 `27_Activity_Protein_Relevance.sql` ran once on the reviewed MIDAS project:

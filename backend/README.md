@@ -10,6 +10,7 @@ Produktiver Backend-Source liegt im Repo unter:
 - `backend/supabase/config.toml`
 - `backend/supabase/functions/midas-assistant/index.ts`
 - `backend/supabase/functions/midas-incident-push/index.ts`
+- `backend/supabase/functions/midas-incidents-scheduler/index.ts`
 - `backend/supabase/functions/midas-monthly-report/index.ts`
 - `backend/supabase/functions/midas-protein-targets/index.ts`
 - `backend/supabase/functions/midas-transcribe/index.ts`
@@ -29,6 +30,7 @@ Jede Function wird lokal einzeln statisch geprueft:
 ```powershell
 deno check backend/supabase/functions/midas-assistant/index.ts
 deno check backend/supabase/functions/midas-incident-push/index.ts
+deno check backend/supabase/functions/midas-incidents-scheduler/index.ts
 deno check backend/supabase/functions/midas-monthly-report/index.ts
 deno check backend/supabase/functions/midas-protein-targets/index.ts
 deno check backend/supabase/functions/midas-transcribe/index.ts
@@ -82,6 +84,9 @@ Maschinenkonfiguration und kein Repo-Vertrag.
 
 GitHub Actions in diesem Repo rufen produktive Function-URLs per Secret auf.
 Sie sind Scheduler/Caller, nicht der lokale Backend-Source-Pfad.
+Der Incidents-Zeitgeber läuft über Supabase Cron und die Edge-Vermittlung
+`midas-incidents-scheduler`. Betrieb und Rückweg stehen im
+[Cutover-Runbook](../docs/qa/runbooks/incidents-scheduler-cutover.md).
 
 Nicht `--workdir backend/supabase` verwenden: Die CLI würde darunter erneut
 `supabase/functions` suchen. Ordnerumzug/Refactor allein erfordert keinen

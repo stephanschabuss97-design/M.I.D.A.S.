@@ -84,14 +84,15 @@ tokens or key values appear here.
   - Locally needed: yes for local readiness/recovery checks
 
 - **INCIDENTS_PUSH_SECRET_KEY**
-  - Concrete consumer: incidents_push_scheduler caller and guard smoke
-  - Canonical store: GitHub INCIDENTS_PUSH_SECRET_KEY; injected named Secret map
-  - Locally needed: yes
+  - Produktiver Consumer: `midas-incidents-scheduler` liest den Eintrag
+    `incidents_push_scheduler` aus `SUPABASE_SECRET_KEYS` in der Edge-Runtime.
+  - GitHub-Secret und lokales Operatorbundle bleiben dem bestehenden Rückweg
+    zugeordnet. Supabase Cron speichert keinen Scheduler-Schlüssel in Vault.
 
 - **INCIDENTS_PUSH_URL**
-  - Concrete consumer: Bound incident transport endpoint
-  - Canonical store: GitHub caller configuration; local operator bundle
-  - Locally needed: yes
+  - Der produktive Edge-Caller bindet das Ziel im Entrypoint fest.
+  - GitHub-Konfiguration und lokales Operatorbundle sind dem bisherigen
+    Caller und seinem Rückweg zugeordnet.
 
 - **MIDAS_OWNER_USER_ID**
   - Concrete consumer: Fixed authenticated nonanonymous MIDAS owner
