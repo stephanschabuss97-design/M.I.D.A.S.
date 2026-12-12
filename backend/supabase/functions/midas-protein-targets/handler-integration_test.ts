@@ -305,9 +305,9 @@ Deno.test("T-ACT-R13-05 user body-save/manual dry-runs preserve formula and neve
   }
 });
 
-Deno.test("T-ACT-R13-05 scheduler resolves weight server-side and uses the service wrapper once", async () => {
+Deno.test("T-ACT-R13-05 scheduler resolves weight server-side and uses the service wrapper once without force", async () => {
   const result = await run(
-    { trigger: "scheduler", force: true },
+    { trigger: "scheduler" },
     {
       snapshot: snapshotFor(6),
       bodyRows: [{ payload: { kg: 80 }, day: TODAY, ts: `${TODAY}T07:00:00Z` }],
@@ -320,6 +320,7 @@ Deno.test("T-ACT-R13-05 scheduler resolves weight server-side and uses the servi
     "scheduler",
   );
   assertEquals(result.response.status, 200);
+  assertEquals(result.payload.input.force, false);
   assertEquals(result.payload.computed.activity_level, "ACT3");
   assertEquals(result.payload.computed.activity_score_28d, 6);
   assertEquals(result.payload.computed.version, "v1.3-auto");
@@ -335,6 +336,44 @@ Deno.test("T-ACT-R13-05 scheduler resolves weight server-side and uses the servi
   assertEquals(updates[0].updatePayload?.protein_calc_version, "v1.3-auto");
   assertOwnerFilters(result.queries);
   assert(!JSON.stringify(result.payload).includes(OWNER));
+});
+
+Deno.test("EX02 exposes allowlisted missing input only to the authenticated scheduler", async () => {
+  const storedWeight = {
+    bodyRows: [{ payload: { kg: 80 }, day: TODAY }],
+  };
+  const cases: Array<[FakeClientOptions, number, string, string]> = [
+    [{}, 400, "Invalid request", "weight_unavailable"],
+    [
+      { ...storedWeight, profile: null },
+      500,
+      "Internal server error",
+      "profile_unavailable",
+    ],
+    [
+      {
+        ...storedWeight,
+        profile: baseProfile({ birth_date: null }),
+      },
+      500,
+      "Internal server error",
+      "birth_date_unavailable",
+    ],
+  ];
+  for (const [options, status, error, reason] of cases) {
+    const scheduled = await run({ trigger: "scheduler" }, options, "scheduler");
+    const app = await run({ trigger: "body_save" }, options);
+    assertEquals(scheduled.response.status, status);
+    assertEquals(scheduled.payload, { error, reason });
+    assertEquals(app.response.status, status);
+    assertEquals(app.payload, { error });
+    assertEquals(
+      [...scheduled.queries, ...app.queries].filter((q) =>
+        q.operation === "update"
+      ).length,
+      0,
+    );
+  }
 });
 
 Deno.test("T-ACT-R13-05 doctor lock remains authoritative without inventing CKD", async () => {

@@ -20,6 +20,17 @@ Der [Cutover und Rückweg](../docs/qa/runbooks/incidents-scheduler-cutover.md)
 führt die getrennten Schritte. [Rückbau-SQL](28_Incidents_Push_Scheduler_Rollback.sql)
 gilt erst nach freigegebener Pause und geklärten Aufrufen.
 
+## Protein Targets Weekly
+
+[`29_Protein_Targets_Scheduler.sql`](29_Protein_Targets_Scheduler.sql)
+provisioniert den Protein-Wochenjob inaktiv. Die exakte Wiener Zeitprüfung
+entscheidet zwischen den zwei UTC-Stunden. Das eigene private Register und
+zwei Service-RPCs steuern den flüchtigen Claim. Die W1-`http`-Extension wird
+mit expliziter PostgreSQL-Abhängigkeit verwendet. Der
+[Protein-Rückbau](29_Protein_Targets_Scheduler_Rollback.sql) entfernt
+ausschließlich die W2-Objekte.
+[Umstellung, Prüfungen und Rückweg](../docs/qa/runbooks/protein-scheduler-cutover.md).
+
 ## Productive C4 Protein Relevance (2026-10-03)
 
 `27_Activity_Protein_Relevance.sql` ran once on the reviewed MIDAS project:

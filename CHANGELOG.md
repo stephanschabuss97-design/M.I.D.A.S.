@@ -14,6 +14,10 @@ erhalten.
 
 ### Maintenance
 
+- ZEIT-EX-02 stellt Protein Targets Weekly auf Supabase Cron am Freitag
+  um 02:00 Uhr Wiener Zeit um. Der neue Zeitjob erfasst reduzierte
+  Ergebnisse. Der bisherige GitHub-Zeittrigger und Dispatch sind stillgelegt.
+
 - ZEIT-EX-01 verlegt den Zeitgeber für Medikations- und Blutdruckerinnerungen
   von GitHub Actions nach Supabase. Der neue Job prüft die Wiener Termine,
   hält nur reduzierte Laufbefunde fest und sperrt Folgeticks bei unklarem

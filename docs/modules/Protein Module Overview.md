@@ -224,8 +224,13 @@ Related docs:
 - Constraints: Doctor-Lock nutzt Doctor-Faktor; fehlt der Faktor, wird der Run skipped. Cooldown verhindert Spam.
 - Externe Inputs: Body-Save, Activity-Count, CKD aus Lab.
 - Optional: manueller Recompute (force=true, aktuell nicht genutzt).
-- Wöchentlicher Scheduler via GitHub Actions mit eigenem benannten Secret Key;
-  kein User-Bearer und keine Lockerung der Principal-Grenze.
+- Wöchentlicher Scheduler mit `PROTEIN_TARGETS_SECRET_KEY` als `apikey`
+  und festem Owner. Der Supabase-Zeitjob ist für Freitag 02:00 Uhr
+  `Europe/Vienna` aktiv. Der bisherige GitHub-Zeitgeber ist stillgelegt.
+  Die Vermittlung dokumentiert nur reduzierte Statusdaten.
+  Scheduler-Fehler bei fehlendem Gewicht, Profil oder
+  Geburtsdatum haben einen maschinenlesbaren Grund. Die User-Antworten
+  behalten ihre Form. [Umstellung und Rückweg][protein-cutover].
 
 ---
 
@@ -248,7 +253,10 @@ Related docs:
 - Keine Flags.
 - Cooldown und Window (28d) sind in der Edge Function verankert.
 - Env (Edge): `PROTEIN_TARGETS_USER_ID` fuer Cron-Run.
-- GitHub Secrets: `PROTEIN_TARGETS_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+- Die Vermittlung liest den benannten Key `protein_targets_scheduler`
+  aus der Edge-Runtime. Die bisherigen GitHub-Namen
+  `PROTEIN_TARGETS_URL` und `PROTEIN_TARGETS_SECRET_KEY` gehören
+  zum dokumentierten Rückweg.
 
 ---
 
@@ -262,7 +270,9 @@ Related docs:
 - R13-Stand: Der in R12 bewiesene Adapter ist produktiv im Edge-Handler aktiv;
   Activity V1 bleibt bis R14 der einzige Capturewriter. C3 hat Formel,
   Scheduler, Profilfelder, Calc-Version und Persistenz nicht veraendert.
-- Backend / SQL / Edge: `sql/10_User_Profile_Ext.sql`, `sql/13_Activity_Event.sql`, `sql/11_Lab_Event_Extension.sql`, Edge `midas-protein-targets`, Workflow `protein-targets.yml`.
+- Backend / SQL / Edge: `sql/10_User_Profile_Ext.sql`,
+  `sql/13_Activity_Event.sql`, `sql/11_Lab_Event_Extension.sql`,
+  Fachhandler `midas-protein-targets` und Zeitjob nach [SQL 29][protein-sql].
 
 ---
 
@@ -292,3 +302,6 @@ Related docs:
 - Doctor-Lock wird respektiert.
 - Der Hub-Dialog bleibt read-only und führt keine zweite Proteinberechnung ein.
 - Dokumentation aktuell.
+
+[protein-cutover]: ../qa/runbooks/protein-scheduler-cutover.md
+[protein-sql]: ../../sql/29_Protein_Targets_Scheduler.sql

@@ -102,9 +102,18 @@ class ProteinRequestError extends Error {
   status = 400 as const;
   publicMessage = "Invalid request" as const;
 
-  constructor() {
+  constructor(readonly reason?: "weight_unavailable") {
     super("The protein target request is invalid.");
     this.name = "ProteinRequestError";
+  }
+}
+
+class ProteinProfileInputError extends Error {
+  constructor(
+    readonly reason: "profile_unavailable" | "birth_date_unavailable",
+  ) {
+    super("A protein target profile input is unavailable.");
+    this.name = "ProteinProfileInputError";
   }
 }
 
@@ -181,7 +190,7 @@ const normalizeInput = (raw: ProteinTargetInput): NormalizedInput => {
     : NaN;
   const weight = weightRaw;
   if (!Number.isFinite(weight) || weight <= 0) {
-    throw new ProteinRequestError();
+    throw new ProteinRequestError("weight_unavailable");
   }
 
   const dayIso = typeof raw.dayIso === "string" && raw.dayIso.trim()
@@ -387,7 +396,7 @@ export const createProteinTargetsHandler = (
       if (profileErr) throw profileErr;
       const profileRow = profile as ProfileRow | null;
       if (!profileRow) {
-        throw new Error("Profil fehlt (user_profile).");
+        throw new ProteinProfileInputError("profile_unavailable");
       }
 
       const { data: labRows, error: labErr } = await dataClient
@@ -438,12 +447,12 @@ export const createProteinTargetsHandler = (
         : null;
 
       if (!profileRow.birth_date) {
-        throw new Error("birth_date fehlt im Profil.");
+        throw new ProteinProfileInputError("birth_date_unavailable");
       }
 
       const ageYears = calcAgeYears(profileRow.birth_date, todayIso);
       if (ageYears === null) {
-        throw new Error("birth_date ungueltig.");
+        throw new ProteinProfileInputError("birth_date_unavailable");
       }
       if (!doctorLock && !ckdStage) {
         return responseJson({
@@ -615,6 +624,10 @@ export const createProteinTargetsHandler = (
       const requestError = err instanceof ProteinRequestError;
       const status = requestError ? err.status : 500;
       const code = requestError ? err.code : "INTERNAL_ERROR";
+      const reason = mode === "scheduler" &&
+          (requestError || err instanceof ProteinProfileInputError)
+        ? err.reason
+        : undefined;
       console.error("[midas-protein-targets]", {
         operation: "proteinTargets",
         code,
@@ -622,7 +635,10 @@ export const createProteinTargetsHandler = (
         mode,
       });
       return responseJson(
-        { error: requestError ? err.publicMessage : "Internal server error" },
+        {
+          error: requestError ? err.publicMessage : "Internal server error",
+          ...(reason ? { reason } : {}),
+        },
         status,
       );
     }

@@ -340,6 +340,10 @@ deno_version = 2
 [functions.midas-monthly-report]
 verify_jwt = true
 
+[functions.midas-protein-scheduler]
+verify_jwt = false
+entrypoint = "./functions/midas-protein-scheduler/index.ts"
+
 [functions.midas-protein-targets]
 verify_jwt = false
 

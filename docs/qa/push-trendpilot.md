@@ -273,5 +273,48 @@ Diese Suite besitzt aktuelle, statuslose Regressionstests mit dem Präfix
 - Invalidiert durch: Incidentauth, Named-key-/Ownerstorevertrag, Requestguards oder Workflowcaller.
 - Cleanup: isolierten Browser-/VM-/Envzustand verwerfen; keine produktive Wirkung.
 
+### PT-018 - Protein-Zeitjob bindet den Fachhandler und seinen Status
+
+- Vertrag: [Protein-Modul][protein-scheduler-module] und
+  [Zeitjob-Rückweg][protein-cutover].
+- Ebene: local-runtime (Deno, PostgreSQL, geplanter Loopback-Wake).
+- Ausführung: automated (Fixtures mit kontrollierter Beschleunigung).
+- Wirkung: disposable. Isolierte Datenbank, TLS-Stub und synthetische
+  Namen/Werte. Kein App- oder produktiver Profilaufruf.
+- Voraussetzung: Geprüfter W1-HTTP-Transport, inaktiver W2-Job und Deno.
+- Aktion: SQL-Fixture und geplanten Wake aus dem Runbook ausführen.
+  Gezielt Relay-Mapping, exakte Requestbindung, Handler-Fehlerkompatibilität,
+  Pause, Drain und Rückbau prüfen.
+- Erwartung: Genau ein Job mit Wiener Sommer-/Wintertermin. Nur
+  beanspruchter Wake löst den Scheduler-Aufruf für den festen Owner ohne
+  `force` aus. Update, Cooldown, fehlende Grundlagen und Fehler
+  sind erkennbar. Unklare Wirkung verhindert eine Wiederholung.
+  Der selektive Rückbau erhält W1. Gleiche App-Fehlerantwort.
+- Invalidiert durch: Änderung an SQL 29, W1-Transport, Rolle,
+  Termin, Vermittlung, Ergebnisvertrag oder Testgrenze.
+- Runbook: [Protein-Zeitjob][protein-cutover].
+
+### PT-019 - Geplanter Protein-Termin ist fachlich belegt
+
+- Vertrag: [Protein-Modul][protein-scheduler-module] und
+  [Zeitjob-Rückweg][protein-cutover].
+- Ebene: remote (Cron, Vermittlung, bestehender Fachhandler, GitHub).
+- Ausführung: manual (reduzierter Postcheck des echten Termins).
+- Wirkung: productive. Der Wochenlauf kann das Profil aktualisieren.
+- Voraussetzung: Erteilte Lauf-/Aktivierungsfreigabe, bestätigter
+  GitHub-Drain, exakter aktiver Job und gültiger Schreibnachweis.
+- Aktion: Echten Freitagstermin abgleichen und zugelassenen Registerauszug
+  mit Cron-Zeit und Wake-/HTTP-Status korrelieren. Nach Freigabe die
+  Stilllegung auf `main` und die Anzahl aktiver Zeitgeber prüfen.
+- Erwartung: Freitag 02:00 Uhr Wien, ein aktiver Zeitgeber, fachlich
+  bestätigtes Update oder legitimer Skip. Bei Skip den Schreibnachweis
+  verknüpfen. Fehler und unklare Wirkung halten die Abnahme offen.
+- Invalidiert durch: Änderung an produktiver Ziel-/Callerbindung,
+  Referenztermin, Handler-Vertrag, Register oder aktivem Zeitgeber.
+- Runbook: [Protein-Zeitjob][protein-cutover].
+
 [e02-history]: ../../../codex-tools/apps/nomos/docs/archive/NOMOS%20Introduction%20Evidence%20%28DONE%29.md#e02-historische-originale
 [programme]: ../archive/MIDAS%20Supabase%20API%20Key%20and%20Edge%20Authentication%20Modernization%20Evidence%20%28CLOSED%29.md
+
+[protein-cutover]: runbooks/protein-scheduler-cutover.md
+[protein-scheduler-module]: <../modules/Protein Module Overview.md>
