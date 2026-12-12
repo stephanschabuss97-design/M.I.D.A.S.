@@ -151,6 +151,6 @@ per browser origin; the actual operator proof concerns `127.0.0.1:5500`, not
 every existing Pages tab or native store.
 
 [ref-1]: MIDAS%20Supabase%20Modernization%20Deferred%20Work%20and%20Recovery.md
-[ref-2]: ../../../../codex-tools/docs/blueprint/ROADMAP_AUTHORING_CONTRACT.md#auftragsfelder-und-technische-readiness
+[ref-2]: ../../../../codex-tools/apps/blueprint/ROADMAP_AUTHORING_CONTRACT.md#auftragsfelder-und-technische-readiness
 [trendpilot-cutover]: ../../qa/runbooks/trendpilot-scheduler-cutover.md
 [protein-cutover]: ../../qa/runbooks/protein-scheduler-cutover.md

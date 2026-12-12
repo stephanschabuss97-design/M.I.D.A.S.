@@ -53,10 +53,12 @@ Function, Modul- und Roadmap-Dokumentation lesen; danach deren `deno check`,
 
 Gemeinsame Deno-/Editorfakten stehen in
 [ATLAS][ref-1].
-Für den tatsächlichen Deno-Stand zählt `deno --version`, nicht gegebenenfalls
-veraltete Wingetmetadaten nach Self-Update. Bei separat autorisiertem Update
-kann der Deno Language Server die Binary blockieren; VS Code gegebenenfalls
-vollständig schließen. Diese Hinweise autorisieren kein Update/Setup.
+Für den tatsächlichen Deno-Stand zählt `deno --version`; der gemeinsame
+native Pflegeweg und die Editorzuordnung stehen in ATLAS. Die frühere
+WinGet-Verwaltung ist bewusst abgelöst; keine parallele WinGet-Pflege.
+Bei einem separat autorisierten Update kann der laufende Language Server die
+Binary blockieren. Dann die konkrete reguläre Operatorhandlung abstimmen;
+VS Code nicht ungefragt schließen. Diese Hinweise autorisieren kein Update/Setup.
 
 ## Deploy Vertrag
 
@@ -219,10 +221,10 @@ Recovery besitzt das
 Offene native Migration und Legacyabschaltung bleiben
 [zurückgestellt][ref-7].
 
-[ref-1]: ../../codex-tools/apps/atlas/docs/WORKSTATION_CAPABILITIES.md#python-und-deno
-[ref-2]: ../../codex-tools/apps/atlas/docs/WORKSTATION_CAPABILITIES.md#supabase-cli
+[ref-1]: ../../codex-tools/apps/atlas/WORKSTATION_CAPABILITIES.md#deno
+[ref-2]: ../../codex-tools/apps/atlas/WORKSTATION_CAPABILITIES.md#supabase-cli
 [ref-3]: ../docs/reference/supabase/MIDAS%20Supabase%20Operator%20Key%20and%20Store%20Map.md
-[ref-4]: ../../codex-tools/apps/atlas/docs/WORKSTATION_CAPABILITIES.md#docker-wsl-und-postgresql-client
+[ref-4]: ../../codex-tools/apps/atlas/WORKSTATION_CAPABILITIES.md#docker-wsl-und-postgresql-client
 [ref-5]: ../docs/qa/backend-supabase.md#bs-010---lokaler-supabase-stack-bleibt-von-produktion-getrennt
 [ref-6]: ../docs/qa/runbooks/edge-function-deploy-smoke.md#github-workflow-smokes
 [ref-7]: ../docs/reference/supabase/MIDAS%20Supabase%20Modernization%20Deferred%20Work%20and%20Recovery.md

@@ -1216,7 +1216,7 @@ Retention wird nicht vorsorglich mit der ersten Implementierung gekoppelt.
 
 ## 18. Roadmap-Reihenfolge
 
-Neue Umsetzungsroadmaps folgen direkt [BLUEPRINT](../../../../codex-tools/docs/blueprint/README.md)
+Neue Umsetzungsroadmaps folgen direkt [BLUEPRINT](../../../../codex-tools/apps/blueprint/README.md)
 und den Projektgrenzen in AGENTS. Bestehende eingefrorene Aufträge behalten
 ihre damalige Prozessbasis; frühere lokale Templates sind nur (LEGACY)-Nachweise.
 UI-Roadmaps benötigen einen Live-Server-Smoke. Datenbank-Roadmaps benötigen

@@ -675,7 +675,7 @@ Dieser Abschnitt ist bewusst direkt formuliert.
   bleibt in [MIDAS QA](docs/qa/README.md#testfallschema); laufende und
   eingefrorene Roadmaps behalten ihre übernommene Basis.
 - Nutze für neue Roadmaps direkt
-  [BLUEPRINT](../codex-tools/docs/blueprint/README.md)
+  [BLUEPRINT](../codex-tools/apps/blueprint/README.md)
   und die durch AGENTS verbindlich referenzierten Grenzen dieses README und der
   betroffenen Module; aktive Roadmaps bleiben während der Arbeit
   direkt unter `docs/`. Die früheren lokalen Prozessdateien sind
@@ -710,8 +710,15 @@ Dieser Abschnitt ist bewusst direkt formuliert.
   markieren. Identifier, Dateinamen, SQL-Namen, Log-Keys und technische Marker
   bleiben bevorzugt ASCII. Bestehende ASCII-Doku oder technische Verträge
   dürfen ihre Umschreibung behalten.
-- MIDAS hat kein Root-`package.json` und keinen Web-Build-Step. Die bewusste
-  npm-11-Linie bleibt bis zu einer separaten Major-Kompatibilitätsprüfung.
+- MIDAS hat kein Root-`package.json` und keinen Web-Build-Step.
+  Die separate npm-Majorprüfung in ASC-EX-03 vom 2026-10-17 ist für die
+  vorhandenen lokalen Werkzeugpfade abgeschlossen: npm12/Node26 mit
+  Prefix-/CLI-Auflösung, Offline-exec und MIDAS-Katalog-/JavaScriptprüfung.
+  Damit ist die bisherige npm-11-Begrenzung für diese Pfade aufgehoben.
+  Gemeinsamer Zielstand und Pflegeweg stehen in
+  [ATLAS Node/npm](../codex-tools/apps/atlas/WORKSTATION_CAPABILITIES.md#nodejs-und-npm).
+  Künftige Dependencyinstallationen und Registry-/Auth-/Publishflows brauchen
+  weiterhin ihre konkrete Kompatibilitäts- und Autoritätsprüfung.
   Bei PowerShell-Blockade von `npm.ps1` `npm.cmd` oder `cmd /c npm ...` bzw.
   `cmd /c npx ...` verwenden; keine Policyänderung daraus ableiten.
 - Pythonhilfen nur nach Bedarf; einfache Dateioperationen bevorzugen
@@ -863,7 +870,7 @@ verlaesslicher funktioniert.
 [ref-22]: docs/modules/bootflow%20overview.md
 [ref-23]: docs/modules/Android%20Widget%20Module%20Overview.md
 [ref-24]: ../codex-tools/apps/kasrkin/README.md
-[ref-25]: ../codex-tools/docs/architecture/KASRKIN%20Integration.md
+[ref-25]: ../codex-tools/apps/kasrkin/KASRKIN%20Integration.md
 [ref-26]: docs/modules/Hub%20Module%20Overview.md
 [ref-27]: docs/modules/Capture%20Module%20Overview.md
 [ref-28]: docs/modules/Intake%20Module%20Overview.md
@@ -876,7 +883,7 @@ verlaesslicher funktioniert.
 [ref-35]: docs/modules/Profile%20Module%20Overview.md
 [ref-36]: docs/modules/Hydration%20Target%20Module%20Overview.md
 [ref-37]: docs/modules/Android%20Widget%20Module%20Overview.md
-[ref-38]: ../codex-tools/docs/architecture/KASRKIN%20Integration.md
+[ref-38]: ../codex-tools/apps/kasrkin/KASRKIN%20Integration.md
 [ref-39]: docs/archive/history/MIDAS%20Legacy%20Changelog%20v0.1-v1.8%20and%20Unreleased.md
 
 [operator-entry]: docs/reference/supabase/MIDAS%20Supabase%20Operator%20Key%20and%20Store%20Map.md

@@ -200,7 +200,7 @@ erhalten.
   erhalten. Die lokalen Toolbefehle/Secretstores bleiben im Environment-Overlay.
   Keine Produkt- oder Runtimeänderung.
 
-- Die [Roadmap-Prozessverträge](../codex-tools/docs/blueprint/README.md)
+- Die [Roadmap-Prozessverträge](../codex-tools/apps/blueprint/README.md)
   verwenden den
   gemeinsamen BLUEPRINT-Kern mit fachlichen Rolling-Wave-Lieferpaketen,
   konkreter S1–S6-Execution und kompaktem Quick Change. Lokale medizinische,

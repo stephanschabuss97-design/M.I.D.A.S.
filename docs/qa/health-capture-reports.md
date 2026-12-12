@@ -902,5 +902,5 @@ Worker-/Recovery-/Cache-/Assetschutzfragen am akzeptierten Repostand.
 Unveränderte Produktbytes, Baseline und Negativfälle sind getrennt nachgewiesen;
 historisch invalidierte Snapshots werden nicht als aktuelles PASS ausgegeben.
 
-[e02-history]: ../../../codex-tools/apps/nomos/docs/archive/NOMOS%20Introduction%20Evidence%20%28DONE%29.md#e02-historische-originale
+[e02-history]: ../../../codex-tools/docs/archive/NOMOS%20Introduction%20Evidence%20%28DONE%29.md#e02-historische-originale
 [programme]: ../archive/MIDAS%20Supabase%20API%20Key%20and%20Edge%20Authentication%20Modernization%20Evidence%20%28CLOSED%29.md

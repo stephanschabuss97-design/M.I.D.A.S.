@@ -113,4 +113,4 @@ Function, Commit, lokale Checks, Deploy-Zeit, Remote-Version/-Status,
 Smokekategorie und Ergebnis in Roadmap oder Evidence festhalten. Secrets und
 vollständige Authorization-Header bleiben ausgeschlossen.
 
-[ref-1]: ../../../../codex-tools/apps/atlas/docs/WORKSTATION_CAPABILITIES.md#github-cli
+[ref-1]: ../../../../codex-tools/apps/atlas/WORKSTATION_CAPABILITIES.md#github-cli

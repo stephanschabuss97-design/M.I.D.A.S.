@@ -13,7 +13,7 @@
   [agent/product contract](README.md#hinweise-fuer-llms-und-coding-agents), then
   relevant `docs/modules/*.md` before code. Medical/R3, module roles, architecture,
   data guards and local archive/QA/changelog practice are binding there.
-- Enter [BLUEPRINT](../codex-tools/docs/blueprint/README.md) directly for roadmaps
+- Enter [BLUEPRINT](../codex-tools/apps/blueprint/README.md) directly for roadmaps
   and their Evidence/review/handoff documentation. Its authoring contract and
   three forms are the sole current process/template source, including the
   applicable review obligations also outside roadmaps. Active roadmap/Evidence

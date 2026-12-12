@@ -228,9 +228,9 @@ oder Authcallbacks in Doku/Logs/Git/Antworten.
 [ref-6]: android-widget.md
 [ref-7]: backend-supabase.md
 [ref-8]: release-readiness.md
-[ref-9]: ../../../codex-tools/apps/atlas/docs/WORKSTATION_CAPABILITIES.md#playwright
-[ref-10]: ../../../codex-tools/apps/atlas/docs/WORKSTATION_CAPABILITIES.md#coderabbit
-[ref-11]: ../../../codex-tools/docs/blueprint/ROADMAP_AUTHORING_CONTRACT.md#coderabbit-geltung-budget-und-fehlerdisposition
+[ref-9]: ../../../codex-tools/apps/atlas/WORKSTATION_CAPABILITIES.md#playwright
+[ref-10]: ../../../codex-tools/apps/atlas/WORKSTATION_CAPABILITIES.md#coderabbit
+[ref-11]: ../../../codex-tools/apps/blueprint/ROADMAP_AUTHORING_CONTRACT.md#coderabbit-geltung-budget-und-fehlerdisposition
 
 [nomos]: ../../../codex-tools/apps/nomos/QA_STANDARDS.md
 [roles]: ../../../codex-tools/apps/nomos/QA_STANDARDS.md#1-artefaktrollen
@@ -240,9 +240,9 @@ oder Authcallbacks in Doku/Logs/Git/Antworten.
 [isolation]: ../../../codex-tools/apps/nomos/QA_STANDARDS.md#5-isolation-cleanup-und-fremder-zustand
 [claims]: ../../../codex-tools/apps/nomos/QA_STANDARDS.md#6-ehrliche-aussagegrenzen-und-consumerabdeckung
 [runbooks]: ../../../codex-tools/apps/nomos/QA_STANDARDS.md#7-erforderliche-runbookinformationen
-[adoption]: ../../../codex-tools/docs/blueprint/ROADMAP_AUTHORING_CONTRACT.md#ownership-und-adoption
-[evidence]: ../../../codex-tools/docs/blueprint/ROADMAP_AUTHORING_CONTRACT.md#technische-evidence-gemeinsame-struktur
-[review]: ../../../codex-tools/docs/blueprint/ROADMAP_AUTHORING_CONTRACT.md#gemeinsame-ausführungs--und-reviewregeln
-[lastmile]: ../../../codex-tools/docs/blueprint/ROADMAP_AUTHORING_CONTRACT.md#auftragsfelder-und-technische-readiness
-[revision]: ../../../codex-tools/apps/nomos/docs/archive/NOMOS%20QA%20Core%20Execution%20Roadmap%20%28DONE%29.md#historische-originalbytes
+[adoption]: ../../../codex-tools/apps/blueprint/ROADMAP_AUTHORING_CONTRACT.md#ownership-und-adoption
+[evidence]: ../../../codex-tools/apps/blueprint/ROADMAP_AUTHORING_CONTRACT.md#technische-evidence-gemeinsame-struktur
+[review]: ../../../codex-tools/apps/blueprint/ROADMAP_AUTHORING_CONTRACT.md#gemeinsame-ausführungs--und-reviewregeln
+[lastmile]: ../../../codex-tools/apps/blueprint/ROADMAP_AUTHORING_CONTRACT.md#auftragsfelder-und-technische-readiness
+[revision]: ../../../codex-tools/docs/archive/NOMOS%20QA%20Core%20Execution%20Roadmap%20%28DONE%29.md#historische-originalbytes
 [recovery-gate]: runbooks/midas-minimal-recovery.md#wirkung-und-owner-gate
