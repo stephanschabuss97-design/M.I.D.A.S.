@@ -350,6 +350,10 @@ verify_jwt = false
 [functions.midas-trendpilot]
 verify_jwt = false
 
+[functions.midas-trendpilot-scheduler]
+verify_jwt = false
+entrypoint = "./functions/midas-trendpilot-scheduler/index.ts"
+
 [analytics]
 enabled = true
 port = 54327

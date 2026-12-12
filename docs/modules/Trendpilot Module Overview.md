@@ -123,9 +123,16 @@ historische Events verwenden bis R13 weiterhin `sessions_4w`.
 - Stub-API, wenn Abhaengigkeiten fehlen.
 
 ### 4.2 Trigger
-- Scheduler (GitHub Actions Cron) ruft die Edge Function woechentlich auf.
-- Optional manueller Call (z.B. Debug/Dry-Run).
-- Scheduler nutzt Service-Role plus `TRENDPILOT_USER_ID`; User-nahe manuelle Calls koennen ueber User-Bearer laufen.
+
+- Supabase Cron weckt `midas-trendpilot-scheduler` freitags um 02:00 Uhr
+  `Europe/Vienna`. Die Vermittlung sendet `{"trigger":"scheduler"}` mit
+  dem benannten `trendpilot_scheduler`-Key als `apikey` an den Fachhandler.
+- Ohne explizite Range bewertet der Fachhandler 56 Kalendertage bis
+  einschließlich des aktuellen Wiener Datums. Ein leeres Event-Ergebnis
+  kann mit fortgeschriebenem State einhergehen.
+- Die feste Scheduler-Identität gleicht `TRENDPILOT_USER_ID` und
+  `MIDAS_OWNER_USER_ID` ab. User-nahe Aufrufe verwenden weiterhin den
+  User-Bearer.
 - Manuelle Ranges muessen exakt `YYYY-MM-DD` sein. Kalendermuell wie `2026-02-31` wird abgelehnt und nicht still durch JS-Date-Rolling normalisiert.
 
 ### 4.3 Verarbeitung
@@ -261,15 +268,15 @@ Die App erzeugt Begruendungstexte anhand `rule_id` + Payload. Quelle ist eine st
 ## 11. Status / Dependencies / Risks
 
 - Status: Refactor abgeschlossen; Korrelationen (Kontext v1) umgesetzt.
-- Dependencies (hard): BP-Daten, `trendpilot_events`/`trendpilot_state`, GitHub Actions Cron, Capture/Doctor/Charts Integration.
+- Dependencies (hard): BP-Daten, `trendpilot_events`/`trendpilot_state`,
+  Supabase Cron, Capture/Doctor/Charts Integration.
 - Dependencies (soft): n/a.
 - Known issues / risks: braucht genug Daten; false positives; Flag `TREND_PILOT_ENABLED` deaktivierbar.
 - Review-Stand 2026-06-01: Edge Function `midas-trendpilot` deployed als Version 20; Remote-Dry-Run und GitHub Workflow-Smoke waren erfolgreich.
 - Backend / SQL / Edge: `trendpilot_events`/`trendpilot_state`, Edge Function `midas-trendpilot`.
 - Hinweis: Bei Edge Functions mit Service-Role muss `user_id` explizit gesetzt werden, da `auth.uid()` leer ist.
-- Deployment-Hinweis: `TRENDPILOT_USER_ID` als Pflicht-Env fuer Scheduler-Runs setzen.
-- Security-Hinweis: Scheduler nutzt Service-Role Bearer (`SUPABASE_SERVICE_ROLE_KEY`) in GitHub Actions.
-- Scheduler-Hinweis: GitHub Actions nutzt UTC; Sommerzeit-Shift beachten.
+- Betriebsstatus, Pause und Rückführung stehen im
+  [Trendpilot-Cutover-Runbook](../qa/runbooks/trendpilot-scheduler-cutover.md).
 - R12-Stand: Der pure Adapter ist für Empty, Zwei-Wochen-Gate, 3/4/7/8
   Aktivtage, Same-day/Mixed sowie Montag-/DST-Grenzen lokal bewiesen und nicht
   vom Edge-Handler importiert. Texte, Severity, ACK, Scheduler und Persistenz

@@ -14,6 +14,11 @@ erhalten.
 
 ### Maintenance
 
+- ZEIT-EX-03 verlegt Trendpilot Weekly zu Supabase Cron. Der Wochenlauf
+  findet freitags um 02:00 Uhr Wiener Zeit statt und erfasst einen
+  reduzierten Betriebsbefund. Der bisherige GitHub-Zeittrigger und
+  Dispatch sind stillgelegt.
+
 - ZEIT-EX-02 stellt Protein Targets Weekly auf Supabase Cron am Freitag
   um 02:00 Uhr Wiener Zeit um. Der neue Zeitjob erfasst reduzierte
   Ergebnisse. Der bisherige GitHub-Zeittrigger und Dispatch sind stillgelegt.

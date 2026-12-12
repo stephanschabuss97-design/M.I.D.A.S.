@@ -313,8 +313,53 @@ Diese Suite besitzt aktuelle, statuslose Regressionstests mit dem Präfix
   Referenztermin, Handler-Vertrag, Register oder aktivem Zeitgeber.
 - Runbook: [Protein-Zeitjob][protein-cutover].
 
+### PT-020 - Trendpilot-Zeitjob bindet den Fachhandler und sein Datumsfenster
+
+- Vertrag: [Trendpilot-Modul][trend-scheduler-module] und
+  [Zeitjob-Rückweg][trend-cutover].
+- Ebene: local-runtime (Deno, PostgreSQL, geplanter Loopback-Wake).
+- Ausführung: automated. Deno-Fixture `--filter PT-020` und isolierter
+  SQL-/Cron-Check nach Runbook.
+- Wirkung: disposable. Verwerfbare Zeit-, Datenbank- und TLS-Fixtures mit
+  synthetischen Inputs. Keine produktiven Reads oder Writes.
+- Voraussetzung: Geprüfter W1-HTTP-Transport, inaktiver W3-Job und Deno.
+- Aktion: Wiener Sommer- und Wintertermin und den alten Dienstagstermin am
+  Range-Fixture vergleichen. Inaktiven Job, eigene Bindung, einmaligen
+  Claim, reduzierten Finish, Fehlerklassen, Pause, Drain und Rückbau prüfen.
+- Erwartung: Genau ein fälliger Tick je Freitag. Nur der beanspruchte
+  Wake löst den gebundenen Scheduler-Aufruf aus. Erwartet sind die 56
+  Kalendertage bis zum Wiener Termindatum. Eine kohärente Antwort mit oder
+  ohne Event-Ergebnisse ergibt die entsprechende Verarbeitungsklasse.
+  Unklare Wirkung sperrt Folgetermine. Der selektive Rückbau erhält W1/W2.
+- Invalidiert durch: Änderung an SQL 30, Jobtakt, Transport, Auth-/Caller-
+  Bindung, Range-/Ergebnisvertrag oder Rückweg.
+- Cleanup: Eigene Testinstanz und verwerfbare Zeit-/Datenfixtures entfernen.
+- Runbook: [Trendpilot-Zeitjob][trend-cutover].
+
+### PT-021 - Geplanter Trendpilot-Termin und Zeitjobbetrieb sind belegt
+
+- Vertrag: [Trendpilot-Modul][trend-scheduler-module] und
+  [integrierter Betriebsweg][trend-cutover].
+- Ebene: remote (Cron, Vermittlung, Fachhandler und GitHub).
+- Ausführung: manual (reduzierter Postcheck des echten Termins).
+- Wirkung: productive. Der Wochenlauf kann State und Events schreiben.
+- Voraussetzung: Freigegebener Lauf und Aktivierung, bestätigter GitHub-Drain
+  und nachgewiesene Produktivbindung.
+- Aktion: Solltermin, Registerklasse, reales Cron-Zeitbild und erwartete
+  Range korrelieren. Die drei migrierten Jobs und zwei Aufräumjobs wertfrei
+  abgleichen. Nach eigener Freigabe veröffentlichte Stilllegung prüfen.
+- Erwartung: Fälliger Trendpilot-Termin mit passender Range und bestätigter
+  Verarbeitung. Genau eine aktive Quelle je migriertem Job. Die vier
+  übrigen Cron-Jobs entsprechen ihren gültigen Betriebsbildern.
+  Unklare Wirkung und nicht erfüllter Rückweg halten die Abnahme offen.
+- Invalidiert durch: Änderung an Ziel, Caller, Termin, Ergebnisvertrag,
+  Laufregister oder einem betroffenen Zeitgeber.
+- Runbook: [Trendpilot-Zeitjob][trend-cutover].
+
 [e02-history]: ../../../codex-tools/apps/nomos/docs/archive/NOMOS%20Introduction%20Evidence%20%28DONE%29.md#e02-historische-originale
 [programme]: ../archive/MIDAS%20Supabase%20API%20Key%20and%20Edge%20Authentication%20Modernization%20Evidence%20%28CLOSED%29.md
 
 [protein-cutover]: runbooks/protein-scheduler-cutover.md
 [protein-scheduler-module]: <../modules/Protein Module Overview.md>
+[trend-cutover]: runbooks/trendpilot-scheduler-cutover.md
+[trend-scheduler-module]: <../modules/Trendpilot Module Overview.md>

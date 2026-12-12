@@ -95,6 +95,11 @@ Supabase Cron und `midas-protein-scheduler`. Der bisherige GitHub-Workflow
 ist stillgelegt.
 [Umstellung und Rückweg](../docs/qa/runbooks/protein-scheduler-cutover.md).
 
+Trendpilot Weekly läuft ebenfalls freitags um 02:00 Uhr Wiener Zeit über
+Supabase Cron und `midas-trendpilot-scheduler`. Der bisherige GitHub-Workflow
+ist stillgelegt.
+[Trendpilot und integrierter Zeitjobbetrieb](../docs/qa/runbooks/trendpilot-scheduler-cutover.md).
+
 Nicht `--workdir backend/supabase` verwenden: Die CLI würde darunter erneut
 `supabase/functions` suchen. Ordnerumzug/Refactor allein erfordert keinen
 Deploy; hash-identischer bereits deployter Source normalerweise ebenfalls

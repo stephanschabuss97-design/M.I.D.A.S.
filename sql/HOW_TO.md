@@ -31,6 +31,16 @@ mit expliziter PostgreSQL-Abhängigkeit verwendet. Der
 ausschließlich die W2-Objekte.
 [Umstellung, Prüfungen und Rückweg](../docs/qa/runbooks/protein-scheduler-cutover.md).
 
+## Trendpilot Weekly
+
+[`30_Trendpilot_Scheduler.sql`](30_Trendpilot_Scheduler.sql) wurde einmal
+produktiv ausgeführt und provisioniert einen zunächst inaktiven Einzeljob.
+Von zwei UTC-Kandidaten bleibt nur Freitag 02:00 Uhr `Europe/Vienna`
+fachlich fällig. Das private W3-Register und zwei begrenzte RPCs bilden
+Claim und Finish ab. Der selektive
+[Rückbau](30_Trendpilot_Scheduler_Rollback.sql) setzt Pause und Drain voraus.
+[Trendpilot und integrierter Betriebsabgleich](../docs/qa/runbooks/trendpilot-scheduler-cutover.md).
+
 ## Productive C4 Protein Relevance (2026-10-03)
 
 `27_Activity_Protein_Relevance.sql` ran once on the reviewed MIDAS project:

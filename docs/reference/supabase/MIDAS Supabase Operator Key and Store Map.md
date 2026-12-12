@@ -81,9 +81,16 @@ tokens or key values appear here.
     dauerhaften Schlüssel. [Protein-Cutover][protein-cutover].
 
 - **TRENDPILOT_SECRET_KEY**
-  - Concrete consumer: trendpilot_scheduler caller and local guard smoke
-  - Canonical store: GitHub caller store; injected named Secret map
+  - Concrete consumer: Trendpilot relay and local guard smoke
+  - Canonical store: injected named Secret map
   - Locally needed: yes
+  - ZEIT-EX-03: `midas-trendpilot-scheduler` liest
+    `trendpilot_scheduler` aus `SUPABASE_SECRET_KEYS` als `apikey`
+    für den gebundenen Fachhandler. `default` ist den zwei festen
+    PostgREST-RPCs der Vermittlung vorbehalten. Der GitHub-Name gehört
+    zum historischen Rückweg. Der Datenbank-Wake speichert nur den
+    Hash des flüchtigen Bearers und verwendet keinen Vault-Eintrag.
+    [Trendpilot-Cutover][trendpilot-cutover].
 
 - **MONTHLY_REPORT_BACKEND_SECRET_KEY**
   - Concrete consumer: monthly_report_backend internal admin/guard verification
@@ -145,4 +152,5 @@ every existing Pages tab or native store.
 
 [ref-1]: MIDAS%20Supabase%20Modernization%20Deferred%20Work%20and%20Recovery.md
 [ref-2]: ../../../../codex-tools/docs/blueprint/ROADMAP_AUTHORING_CONTRACT.md#auftragsfelder-und-technische-readiness
+[trendpilot-cutover]: ../../qa/runbooks/trendpilot-scheduler-cutover.md
 [protein-cutover]: ../../qa/runbooks/protein-scheduler-cutover.md

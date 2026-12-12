@@ -9,6 +9,7 @@ import {
   type ActivityEdgePrincipal,
   ActivityEdgePrincipalError,
 } from "../_shared/activity-edge-principal.ts";
+import { createActivityConsumerRuntime } from "../_shared/activity-consumer-runtime.ts";
 import { createTrendpilotHandler } from "./index.ts";
 
 const OWNER = "30000000-0000-4000-8000-000000000001";
@@ -83,7 +84,7 @@ const inclusiveDays = (from: string, to: string) =>
       86_400_000,
   ) + 1;
 
-const snapshotFor = (range: { from: string; to: string }) =>
+const snapshotFor = (range: { from: string; to: string }, today = TODAY) =>
   aggregateActivityUnits(
     activityUnits.filter((unit) =>
       unit.day >= range.from && unit.day <= range.to
@@ -92,7 +93,7 @@ const snapshotFor = (range: { from: string; to: string }) =>
       ...range,
       inclusive_days: inclusiveDays(range.from, range.to),
     } as ActivityConsumerRange,
-    TODAY,
+    today,
   );
 
 type QueryResult = { data: unknown; error: unknown };
@@ -108,6 +109,7 @@ type FakeOptions = {
   healthError?: unknown;
   existingEvent?: ExistingEvent | null;
   bodyState?: typeof bodyState | null;
+  today?: string;
 };
 type FakeQueryRecord = {
   table: string;
@@ -217,7 +219,7 @@ const createFakeClient = (options: FakeOptions = {}) => {
         to: String(payload.p_to),
       };
       return Promise.resolve({
-        data: snapshotFor(range),
+        data: snapshotFor(range, options.today),
         error: options.snapshotError ?? null,
       });
     },
@@ -256,11 +258,12 @@ const invoke = async (
       range: unknown,
     ): Promise<ActivityConsumerSnapshot>;
   },
+  now: Date = NOW,
 ) => {
   const fake = createFakeClient(options);
   const handler = createTrendpilotHandler({
     createPrincipal: createPrincipalFactory(fake.client, mode),
-    now: () => NOW,
+    now: () => now,
     ...(activityRuntime ? { activityRuntime } : {}),
   });
   const response = await handler(request(body));
@@ -351,6 +354,26 @@ Deno.test("T-ACT-R13-06 scheduler uses one owner wrapper and writes the new acti
   ]);
   assertOwnerFilters(result.queries);
   assert(!JSON.stringify(result.payload).includes(OWNER));
+});
+
+Deno.test("PT-020 Tuesday and Friday scheduler defaults use their own 56-day Vienna window", async () => {
+  const cases = [
+    ["2026-12-15T01:00:00Z", "2026-10-21", "2026-12-15"],
+    ["2026-12-18T01:00:00Z", "2026-10-24", "2026-12-18"],
+    ["2027-07-02T00:00:00Z", "2027-05-08", "2027-07-02"],
+  ];
+  for (const [instant, from, to] of cases) {
+    const result = await invoke(
+      { trigger: "scheduler" },
+      "scheduler",
+      { today: to },
+      createActivityConsumerRuntime({ today: () => to }),
+      new Date(instant),
+    );
+    assertEquals(result.response.status, 200);
+    assertEquals(result.payload.range, { from, to });
+    assertEquals(inclusiveDays(from, to), 56);
+  }
 });
 
 Deno.test("T-ACT-R13-06 preserves legacy sessions activity without rewrite or hybrid", async () => {
