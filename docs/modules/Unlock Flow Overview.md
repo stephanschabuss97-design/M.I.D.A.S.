@@ -46,7 +46,7 @@ Related docs:
 
 ### 4.2 User-Trigger
 - Doctor/Chart-Button -> `requireDoctorUnlock()`.
-- Unlock-Overlay zeigt Passkey/PIN Buttons.
+- Das Overlay bietet nur hinterlegte, verfügbare Methoden zum Entsperren an.
 
 ### 4.3 Verarbeitung
 - Passkey/PIN Flow setzt `doctorUnlocked`.
@@ -67,13 +67,22 @@ Beim Verbergen der Seite mit offener Ereignisanfrage oder offenem
 Ereignispanel verwirft der Guard die Freigabe und den Abgleichzustand.
 
 ### 4.4 Persistenz
-- Keine Persistenz.
+- Die Freigabe gilt im laufenden Guard. In der lokalen Konfiguration liegen
+  die Passkey-ID und bei eingerichteter PIN die Prüfwerte. Eine erfolgreiche
+  Einrichtung allein öffnet kein Panel.
 
 ---
 
 ## 5. UI-Integration
 
-- Lock-Overlay (`#appLock`) mit Passkey/PIN Buttons.
+- Ab Webstand v39 zeigt `#appLock` beim Einrichten oder Ändern einen eigenen
+  Bestätigungsschritt, sofern bereits eine Methode hinterlegt ist. Ohne PIN
+  entfällt die bisherige PIN-Eingabe. „Mit Passkey bestätigen“ startet die
+  Browserabfrage für die gespeicherte ID. Abbruch erlaubt einen neuen Versuch
+  innerhalb derselben gültigen Anfrage.
+- Die neue PIN wird im selben Dialog eingegeben. Ohne hinterlegte Methode
+  führt die Ersteinrichtung direkt zur Eingabe. Ein fehlender Zugriff auf
+  einen hinterlegten Passkey berechtigt nicht zur Ersteinrichtung.
 - Hub zeigt Doctor-Panel erst nach Unlock.
 
 ---
@@ -129,6 +138,9 @@ Ereignispanel verwirft der Guard die Freigabe und den Abgleichzustand.
 
 - Doctor/Chart blockt ohne Unlock.
 - Passkey/PIN entsperrt und oeffnet Panel.
+- Bei reinem Passkey bleibt nach Abbruch die schmale Ansicht ohne PIN-Feld
+  bedienbar. Erst der gültige Nachweis öffnet die PIN-Eingabe. Nach dem
+  Speichern ist weiterhin eine eigene Entsperrung nötig.
 - Pending-Action wird ausgefuehrt.
 
 ---

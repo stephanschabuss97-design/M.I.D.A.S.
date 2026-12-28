@@ -104,7 +104,9 @@ Related docs:
 ### 4.3 Verarbeitung
 - `requireSession()` prueft Session und aktualisiert `authState`.
 - `fetchWithAuth()` prüft aktuelle Session-/Konfigheader je Versuch; standardmäßig einmaliger Auth-Refresh bei 401/403, bei Ereignis-RPCs kein erneuter Versand, Cache allein berechtigt nicht.
-- `requireDoctorUnlock()` startet Passkey/PIN Flow.
+- `requireDoctorUnlock()` startet den [lokalen Sperrdialog](Unlock%20Flow%20Overview.md).
+  Der Nachweis für eine neue PIN erfolgt bei bestehender Sperre mit der
+  bisherigen PIN oder dem hinterlegten Passkey. Er ersetzt keine Anmeldung.
 
 ### 4.4 Persistenz
 - Session liegt im Supabase Client und wird persistent im Browser gehalten; im Frontend zusaetzlich Runtime-Status.

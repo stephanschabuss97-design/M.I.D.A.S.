@@ -257,6 +257,10 @@ erhalten.
 
 ### Fixed
 
+- Die Sperre der Arztansicht zeigt beim Einrichten einer PIN einen eigenen
+  Bestätigungsschritt. Ohne hinterlegte PIN entfällt das bisherige leere
+  PIN-Feld. Die neue PIN lässt sich auch auf schmalen Bildschirmen eingeben.
+
 - Beim Activity-V2-Sessionabschluss begrenzen wir einen hängenden Auth-Refresh
   und senden einen Retry nach erfolgreichem Refresh mit dem neuen Access Token.
   Auth-Ereignisse blockieren die Erneuerung nicht mehr. Lokale Harness-Prüfungen

@@ -281,8 +281,35 @@ body[data-boot-stage="boot_error"] #diag pre {
   gap: 8px;
   margin-top: 8px;
 }
+#appLock .lock-card {
+  box-sizing: border-box;
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#appLock [hidden] {
+  display: none !important;
+}
+#appLock #lockMsg:not(:empty) {
+  margin-bottom: 12px;
+}
 #appLock .pin-wrap input {
   flex: 1;
+  min-width: 0;
+}
+#appLock .pin-wrap button {
+  width: auto;
+  flex: none;
+}
+#appLock [data-supabase-pin-overlay] {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+#appLock input {
+  font-size: 1rem;
+  min-height: 48px;
 }
 
 body.app-locked {

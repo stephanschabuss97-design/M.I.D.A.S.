@@ -324,30 +324,50 @@ const setLockMsg = (msg) => {
   if (el) el.textContent = msg || '';
 };
 
-const configureLockOverlay = ({
-  hasPasskey = false,
-  webAuthnAvailable = false,
-  message = '',
-  highlightSetup = false
-} = {}) => {
-  const passBtn = document.getElementById('unlockPasskeyBtn');
-  if (passBtn) {
-    const enable = webAuthnAvailable && hasPasskey;
-    passBtn.disabled = !enable;
-    passBtn.title = enable
-      ? ''
-      : webAuthnAvailable
-      ? 'Bitte zuerst Passkey einrichten.'
-      : 'Passkey/WebAuthn nicht verfügbar.';
+// Only offer methods that can prove this request. Setup uses the same dialog
+// and focus trap as unlocking, including on narrow screens.
+function configureLockOverlay(request, message = '') {
+  const { hasPin, hasPasskey, webAuthnAvailable, setup } = request;
+  const canPass = hasPasskey && webAuthnAvailable;
+  const blocked = hasPasskey && !canPass && !hasPin;
+  const pinAction = hasPin ? 'PIN ändern' : 'PIN einrichten';
+  document.getElementById('lockActions').hidden = false;
+  const title = document.getElementById('lockTitle');
+  title.textContent = setup
+    ? (setup === setPinInteractive ? pinAction : 'Passkey einrichten')
+    : 'App gesperrt';
+
+  let hint;
+  if (blocked) {
+    hint = 'Der bisherige Passkey ist hier nicht verfügbar. Ohne ihn kannst du auf diesem Gerät keine PIN einrichten.';
+  } else if (setup) {
+    hint = hasPin
+      ? (canPass ? 'Bestätige mit deiner bisherigen MIDAS-PIN oder deinem Passkey.' : 'Bestätige mit deiner bisherigen MIDAS-PIN.')
+      : 'Bestätige zuerst mit dem bisherigen Passkey.';
+  } else if (canPass) {
+    hint = hasPin ? 'Entsperre mit Passkey oder MIDAS-PIN.' : 'Für diese Sperre ist bisher nur ein Passkey hinterlegt.';
+  } else {
+    hint = webAuthnAvailable ? 'Richte einen Passkey oder eine MIDAS-PIN ein.' : 'Richte eine MIDAS-PIN ein.';
+    if (hasPin) hint = 'Gib deine MIDAS-PIN ein.';
   }
-  const setupBtn = document.getElementById('setupPasskeyBtn');
-  if (setupBtn) {
-    setupBtn.disabled = !webAuthnAvailable;
-    setupBtn.style.display = webAuthnAvailable ? 'block' : 'none';
-    setupBtn.classList.toggle('flash', !!highlightSetup && webAuthnAvailable);
-  }
+  document.getElementById('lockHint').textContent = hint;
+  const pass = document.getElementById('unlockPasskeyBtn');
+  pass.hidden = !canPass;
+  pass.disabled = !canPass;
+  pass.textContent = setup ? 'Mit Passkey bestätigen' : 'Per Passkey entsperren';
+  const pin = document.getElementById('pinInput');
+  pin.value = '';
+  pin.parentElement.hidden = !hasPin;
+  pin.disabled = !hasPin;
+  pin.placeholder = setup ? 'Bisherige PIN' : 'MIDAS-PIN';
+  pin.setAttribute('aria-label', pin.placeholder);
+  document.getElementById('unlockPinBtn').textContent = setup ? 'Bestätigen' : 'PIN';
+  document.getElementById('setupPasskeyBtn').hidden = !!setup || !webAuthnAvailable;
+  const setPin = document.getElementById('setPinBtn');
+  setPin.hidden = !!setup || blocked;
+  setPin.textContent = pinAction;
   setLockMsg(message);
-};
+}
 
 export function lockUi(on, request = null) {
   if (on && request !== pendingUnlock) invalidate();
@@ -369,18 +389,7 @@ export function lockUi(on, request = null) {
   ov.style.display = on ? 'flex' : 'none';
   if (on) {
     globalWindow?.focusTrap?.activate?.(dialog);
-    requestAnimationFrame(() => {
-      const pin = document.getElementById('pinInput');
-      const pass = document.getElementById('unlockPasskeyBtn');
-      if (pin && typeof pin.focus === 'function') {
-        pin.focus();
-        pin.select?.();
-        return;
-      }
-      if (pass && !pass.disabled && typeof pass.focus === 'function') {
-        pass.focus();
-      }
-    });
+    if (request?.hasPin) document.getElementById('pinInput')?.focus();
   } else {
     globalWindow?.focusTrap?.deactivate?.();
     const pin = document.getElementById('pinInput');
@@ -388,143 +397,41 @@ export function lockUi(on, request = null) {
   }
 }
 
-// SUBMODULE: promptForPin @internal - modaler PIN-Eingabedialog
-const focusableSelectors =
-  'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-
-  // SUBMODULE: promptForPin @internal - erzeugt interaktives PIN-Eingabedialog-Overlay
+// SUBMODULE: promptForPin @internal - PIN-Eingabe innerhalb der aktiven Sperre
 const promptForPin = request =>
-  new Promise((resolve) => {
-    const previousActive = document.activeElement;
-    const overlay = document.createElement('div');
-    overlay.style.cssText =
-      'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);z-index:2147483600;';
-    overlay.setAttribute('data-supabase-pin-overlay', 'true');
-
-    const dialog = document.createElement('div');
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-labelledby', 'supabase-pin-title');
-    dialog.setAttribute('aria-describedby', 'supabase-pin-desc');
-    dialog.style.cssText =
-      'background:#fff;color:#111;min-width:280px;max-width:360px;padding:24px;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:16px;';
-
-    const title = document.createElement('h2');
-    title.id = 'supabase-pin-title';
-    title.textContent = 'PIN festlegen';
-    title.style.margin = '0';
-    title.style.fontSize = '1.1rem';
-
-    const desc = document.createElement('p');
-    desc.id = 'supabase-pin-desc';
-    desc.textContent = 'Bitte eine PIN mit 4 bis 10 Ziffern festlegen.';
-    desc.style.margin = '0';
-    desc.style.fontSize = '.95rem';
-    desc.style.color = '#374151';
-
-    const form = document.createElement('form');
-    form.style.display = 'flex';
-    form.style.flexDirection = 'column';
-    form.style.gap = '12px';
-
-    const label = document.createElement('label');
-    label.textContent = 'Neue PIN';
-    label.setAttribute('for', 'supabase-pin-input');
-    label.style.fontWeight = '600';
-
-    const input = document.createElement('input');
-    input.id = 'supabase-pin-input';
-    input.type = 'password';
-    input.inputMode = 'numeric';
-    input.autocomplete = 'off';
-    input.pattern = '\\d{4,10}';
-    input.maxLength = 10;
-    input.required = true;
-    input.style.cssText =
-      'padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:1rem;';
-
-    const error = document.createElement('div');
-    error.style.cssText = 'color:#b91c1c;font-size:.85rem;min-height:1em;';
-
-    const buttonRow = document.createElement('div');
-    buttonRow.style.display = 'flex';
-    buttonRow.style.justifyContent = 'flex-end';
-    buttonRow.style.gap = '8px';
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.type = 'button';
-    cancelBtn.textContent = 'Abbrechen';
-    cancelBtn.style.cssText =
-      'padding:8px 14px;border-radius:8px;border:1px solid #d1d5db;background:#fff;color:#111;font-size:.95rem;cursor:pointer;';
-
-    const confirmBtn = document.createElement('button');
-    confirmBtn.type = 'submit';
-    confirmBtn.textContent = 'Speichern';
-    confirmBtn.style.cssText =
-      'padding:8px 14px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-size:.95rem;cursor:pointer;';
-
-    const trapFocus = (event) => {
-      if (event.key !== 'Tab') return;
-      const focusable = dialog.querySelectorAll(focusableSelectors);
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey) {
-        if (document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    const close = (result) => {
+  new Promise(resolve => {
+    const actions = document.getElementById('lockActions');
+    const form = document.getElementById('pinSetup').content.firstElementChild.cloneNode(true);
+    const input = form.querySelector('input');
+    const close = value => {
       request.cancelSetup = null;
       input.value = '';
-      overlay.removeEventListener('keydown', trapFocus);
-      overlay.remove();
-      if (previousActive && typeof previousActive.focus === 'function') {
-        previousActive.focus();
+      form.remove();
+      if (value) {
+        document.getElementById('lockTitle').textContent = 'PIN wird gespeichert …';
+        document.getElementById('lockHint').textContent = '';
+      } else {
+        actions.hidden = false;
       }
-      resolve(result);
+      resolve(value);
     };
-
     request.cancelSetup = () => close(null);
-    overlay.addEventListener('keydown', (event) => {
+    form.querySelector('[type="button"]').addEventListener('click', request.cancelSetup);
+    form.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
         close(null);
       }
     });
-    overlay.addEventListener('keydown', trapFocus);
-
-    cancelBtn.addEventListener('click', () => close(null));
-    overlay.addEventListener('click', (event) => {
-      if (event.target === overlay) {
-        close(null);
-      }
-    });
-
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', event => {
       event.preventDefault();
-      const value = input.value.trim();
-      if (!/^\d{4,10}$/.test(value)) {
-        error.textContent = 'PIN muss 4 bis 10 Ziffern enthalten.';
-        input.focus();
-        return;
-      }
-      error.textContent = '';
-      close(value);
+      if (/^[0-9]{4,10}$/.test(input.value)) close(input.value);
     });
-
-    buttonRow.append(cancelBtn, confirmBtn);
-    form.append(label, input, error, buttonRow);
-    dialog.append(title, desc, form);
-    overlay.append(dialog);
-    document.body.append(overlay);
+    document.getElementById('lockTitle').textContent = 'PIN festlegen';
+    document.getElementById('lockHint').textContent = 'Wähle 4 bis 10 Ziffern für dieses Gerät.';
+    actions.hidden = true;
+    actions.after(form);
     input.focus();
   });
 
@@ -629,12 +536,12 @@ export async function requireDoctorUnlock({ hub = false, target = null } = {}) {
     return true;
   }
 
-  let hasPasskey;
   try {
     const [credential, pin, legacy] = await Promise.all([
       getConf(LOCK_CRED_ID_KEY), getConf(LOCK_PIN_KDF_KEY), getConf(LOCK_PIN_HASH_KEY)
     ]);
-    hasPasskey = !!credential;
+    request.hasPasskey = !!credential;
+    request.hasPin = !!(pin || legacy);
     request.configured = !!(credential || pin || legacy);
   } catch (_) {
     if (pendingUnlock === request) {
@@ -643,39 +550,14 @@ export async function requireDoctorUnlock({ hub = false, target = null } = {}) {
     }
     return false;
   }
-  const webAuthnAvailable = await isWebAuthnAvailable();
-
+  request.webAuthnAvailable = await isWebAuthnAvailable();
   if (pendingUnlock !== request) return false;
-  if (hasPasskey && webAuthnAvailable) {
+  if (request.hasPasskey && request.webAuthnAvailable) {
     const ok = await (hub ? Promise.race([unlockWithPasskey(), result]) : unlockWithPasskey());
     if (pendingUnlock !== request) return hub ? result : ok;
     if (ok) return true;
-
-    configureLockOverlay({
-      hasPasskey: true,
-      webAuthnAvailable: true,
-      message: 'Entsperren abgebrochen - du kannst Passkey erneut versuchen oder PIN nutzen.'
-    });
-    lockUi(true, request);
-    return hub ? result : false;
   }
-
-  if (!hasPasskey && webAuthnAvailable) {
-    configureLockOverlay({
-      hasPasskey: false,
-      webAuthnAvailable: true,
-      message: request.configured ? 'Bitte mit PIN entsperren.' : 'Bitte Passkey oder PIN einrichten.',
-      highlightSetup: !request.configured
-    });
-    lockUi(true, request);
-    return hub ? result : false;
-  }
-
-  configureLockOverlay({
-    hasPasskey,
-    webAuthnAvailable: false,
-    message: request.configured ? 'Passkey ist nicht verfügbar. Bitte PIN verwenden.' : 'Bitte PIN einrichten.'
-  });
+  configureLockOverlay(request);
   lockUi(true, request);
   return hub ? result : false;
 }
@@ -778,11 +660,8 @@ const registerPasskey = async request => {
     await putConf(LOCK_CRED_ID_KEY, idB64);
     await putConf(LOCK_ENABLED_KEY, true);
     if (pendingUnlock !== request) return false;
-    configureLockOverlay({
-      hasPasskey: true,
-      webAuthnAvailable: uvPlatformAvailable,
-      message: 'Passkey eingerichtet.'
-    });
+    request.hasPasskey = true;
+    request.webAuthnAvailable = uvPlatformAvailable;
     setLockMsg('Passkey eingerichtet.');
     return true;
   } catch (e) {
@@ -838,7 +717,11 @@ const unlockWithPasskey = serializeUnlock(async request => {
     await putConf(LOCK_LAST_OK_KEY, Date.now());
     return completeUnlock(request);
   } catch (e) {
-    if (request === pendingUnlock) setLockMsg('Passkey abgebrochen.');
+    if (request === pendingUnlock) {
+      setLockMsg(request.setup && !request.hasPin
+        ? 'Passkey nicht bestätigt. Wenn nur „Anderes Gerät“ erscheint, brauchst du ein Gerät mit dem passenden Passkey.'
+        : 'Passkey nicht bestätigt.');
+    }
     return false;
   }
 });
@@ -871,11 +754,18 @@ async function runSetup(request) {
   if (input) input.value = '';
   try {
     setLockMsg('');
-    if (await setup(request)) request.configured = true;
+    if (await setup(request)) {
+      request.configured = true;
+      if (setup === setPinInteractive) request.hasPin = true;
+    }
   } catch {
     if (request === pendingUnlock) invalidate();
   } finally {
     request.settingUp = false;
+    if (pendingUnlock === request) {
+      configureLockOverlay(request, document.getElementById('lockMsg').textContent);
+      document.getElementById(request.hasPin ? 'pinInput' : 'lockTitle').focus();
+    }
   }
 }
 
@@ -884,8 +774,8 @@ function requestSetup(setup) {
   if (!request || request.verifying || request.settingUp || request.configured === undefined) return;
   request.setup = setup;
   if (!request.configured) return runSetup(request);
-  setLockMsg('Zum Ändern bitte zuerst mit bisheriger PIN oder Passkey bestätigen.');
-  document.getElementById('pinInput')?.focus();
+  configureLockOverlay(request);
+  document.getElementById('lockTitle').focus();
 }
 
 // SUBMODULE: unlockWithPin @internal - Entsperrung via lokaler PIN

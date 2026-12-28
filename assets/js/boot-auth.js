@@ -9,7 +9,7 @@
  */
 
 // SUBMODULE: imports @internal - bindet zentrale Supabase-Schnittstelle ein
-import { SupabaseAPI } from "../../app/supabase/index.js?v=38";
+import { SupabaseAPI } from "../../app/supabase/index.js?v=39";
 
 const getBootFlow = () => window.AppModules?.bootFlow || null;
 

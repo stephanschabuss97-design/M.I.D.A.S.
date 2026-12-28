@@ -1,7 +1,7 @@
 'use strict';
 /* PWA service worker (Phase 2): shell cache + offline fallback. */
 
-const CACHE_VERSION = 'v38';
+const CACHE_VERSION = 'v39';
 const SHELL_CACHE = `midas-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `midas-runtime-${CACHE_VERSION}`;
 const INCIDENT_VIBRATE_PATTERN = [300, 150, 300, 150, 600];
@@ -17,11 +17,12 @@ const CORE_ASSETS = [
   toUrl('./'),
   toUrl('index.html'),
   toUrl('offline.html'),
-  toUrl('app/app.css?v=38'),
+  toUrl('app/app.css?v=39'),
+  toUrl('app/styles/auth.css?v=39'),
   toUrl('assets/img/Medical_events.svg'),
   toUrl('app/styles/medical-events.css?v=37'),
   toUrl('app/modules/medical-events/index.js?v=38'),
-  toUrl('app/supabase/api/medical-events.js?v=37'),
+  toUrl('app/supabase/api/medical-events.js?v=39'),
   toUrl('app/styles/doctor.css?v=38'),
   toUrl('app/styles/hub.css?v=11'),
   toUrl('app/modules/vitals-stack/activity/v2/session-shell.css?v=30'),
@@ -60,16 +61,16 @@ const CORE_ASSETS = [
   toUrl('app/modules/vitals-stack/activity/v2/activity-coaching-export-controller.js?v=30'),
   toUrl('app/modules/vitals-stack/activity/v2/activity-coaching-export-shell.js?v=30'),
   toUrl('app/modules/vitals-stack/activity/v2/activity-product-controller.js?v=36'),
-  toUrl('app/supabase/index.js?v=38'),
+  toUrl('app/supabase/index.js?v=39'),
   toUrl('app/supabase/core/state.js?v=37'),
   toUrl('app/supabase/core/public-key.js?v=34'),
   toUrl('app/core/android-webview-auth-bridge.js?v=37'),
   toUrl('app/supabase/core/client.js?v=37'),
   toUrl('app/supabase/core/http.js?v=37'),
-  toUrl('app/supabase/auth/index.js?v=37'),
+  toUrl('app/supabase/auth/index.js?v=39'),
   toUrl('app/supabase/auth/core.js?v=37'),
   toUrl('app/supabase/auth/ui.js?v=37'),
-  toUrl('app/supabase/auth/guard.js?v=37'),
+  toUrl('app/supabase/auth/guard.js?v=39'),
   toUrl('app/supabase/realtime/index.js?v=37'),
   toUrl('app/supabase/api/intake.js?v=37'),
   toUrl('app/supabase/api/vitals.js?v=37'),
@@ -89,7 +90,7 @@ const CORE_ASSETS = [
   toUrl('app/modules/vitals-stack/vitals/lab.js?v=36'),
   toUrl('app/modules/doctor-stack/doctor/corrections.js?v=36'),
   toUrl('app/modules/doctor-stack/doctor/index.js?v=38'),
-  toUrl('assets/js/boot-auth.js?v=38'),
+  toUrl('assets/js/boot-auth.js?v=39'),
   toUrl('app/modules/doctor-stack/charts/index.js?v=35'),
   toUrl('assets/js/main.js?v=36'),
   toUrl('app/modules/profile/index.js?v=36'),

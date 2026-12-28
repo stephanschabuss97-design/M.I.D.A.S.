@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data:; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'self';">
   <meta name="theme-color" content="#121417">
   <title>Medical Incident and Data Analysis Software</title>
-  <link rel="stylesheet" href="app/app.css?v=38">
+  <link rel="stylesheet" href="app/app.css?v=39">
   <link rel="manifest" href="public/manifest.json">
   <!-- END MODULE -->
 </head>
@@ -1945,9 +1945,9 @@
     <script src="app/modules/vitals-stack/vitals/lab.js?v=36"></script>
   <!-- @refactor: Phase 2 - app/supabase/index.js -->
   <!-- @refactor: Phase 2 - legacy proxy thin shim -->
-  <script type="module" src="app/supabase/index.js?v=38"></script>
+  <script type="module" src="app/supabase/index.js?v=39"></script>
   <script src="app/core/android-webview-auth-bridge.js?v=37"></script>
-  <script type="module" src="assets/js/boot-auth.js?v=38"></script>
+  <script type="module" src="assets/js/boot-auth.js?v=39"></script>
   <!-- @refactor: moved to assets/js/ui-tabs.js -->
   <script src="assets/js/ui-tabs.js"></script>
   <!-- Incidents & Push (local) -->
@@ -2004,38 +2004,30 @@
   </div>
   <!-- App-Lock Overlay (zentriert) -->
   <div id="appLock" class="u-hidden">
-    <div class="lock-card" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
-      <h3 id="lockTitle">App gesperrt</h3>
-      <p class="small u-mb-8">
-        Bitte entsperren: bevorzugt per Passkey (Finger/Face). Alternativ PIN.
-      </p>
-      <div class="row u-gap-8">
-        <button class="btn primary u-w100-h48" id="unlockPasskeyBtn" type="button">
-          Per Passkey entsperren
-        </button>
+    <div class="lock-card" role="dialog" aria-modal="true" aria-labelledby="lockTitle" aria-describedby="lockHint">
+      <h3 id="lockTitle" tabindex="-1">App gesperrt</h3>
+      <p id="lockHint" class="small u-mb-8"></p>
+      <div id="lockMsg" class="small" role="status"></div>
+      <div id="lockActions">
+        <button class="btn primary u-w100-h48" id="unlockPasskeyBtn" type="button">Per Passkey entsperren</button>
+        <div class="pin-wrap">
+          <input id="pinInput" type="password" inputmode="numeric" autocomplete="off"
+                 placeholder="MIDAS-PIN" aria-label="MIDAS-PIN" maxlength="10">
+          <button class="btn ghost" id="unlockPinBtn" type="button">PIN</button>
+        </div>
+        <button class="btn ghost u-w100-mt6" id="setupPasskeyBtn" type="button">Passkey einrichten</button>
+        <button class="btn ghost u-w100-mt6" id="setPinBtn" type="button">PIN einrichten</button>
+        <button class="btn ghost u-w100-mt8" id="lockCancelBtn" type="button">Abbrechen</button>
       </div>
-      <div class="pin-wrap">
-        <input
-          id="pinInput"
-          type="password"
-          inputmode="numeric"
-          autocomplete="off"
-          placeholder="PIN (optional)"
-        >
-        <button class="btn ghost" id="unlockPinBtn" type="button">PIN</button>
-      </div>
-      <div class="small u-mt8-opacity80">
-        <button class="btn ghost u-w100-mt6" id="setupPasskeyBtn" type="button">
-          Passkey einrichten
-        </button>
-        <button class="btn ghost u-w100-mt6" id="setPinBtn" type="button">
-          PIN setzen/ändern
-        </button>
-      </div>
-      <button class="btn ghost u-w100-mt8" id="lockCancelBtn" type="button">
-        Abbrechen
-      </button>
-      <div id="lockMsg" class="small u-mt6-muted"></div>
+      <template id="pinSetup">
+        <form data-supabase-pin-overlay="true">
+          <label for="supabase-pin-input">Neue MIDAS-PIN</label>
+          <input id="supabase-pin-input" type="password" inputmode="numeric" autocomplete="off"
+                 pattern="[0-9]{4,10}" maxlength="10" required>
+          <button class="btn primary u-w100-h48" type="submit">Speichern</button>
+          <button class="btn ghost u-w100-h48" type="button">Abbrechen</button>
+        </form>
+      </template>
     </div>
   </div>
 </body>
