@@ -49,7 +49,7 @@ test('current product cache and local worker retain the historical protection qu
   assert.doesNotMatch(localIndex, /data-access\.js|app\/modules\/vitals-stack\/activity\/index\.js/);
   assert.doesNotMatch(index, /test-pwa|app\/modules\/vitals-stack\/activity\/index\.js/);
   assert.doesNotMatch(worker, /test-pwa|r8-local-test/);
-  assert.match(worker, /const CACHE_VERSION = 'v39'/);
+  assert.match(worker, /const CACHE_VERSION = 'v40'/);
   for (const [file, version] of [
     ['app/app.css', 39], ['assets/js/main.js', 36],
     ['app/modules/vitals-stack/protein/index.js', 36],
@@ -58,8 +58,8 @@ test('current product cache and local worker retain the historical protection qu
     ['app/modules/hub/index.js', 37],
     ['app/modules/intake-stack/intake/index.js', 37],
     ['app/modules/medical-events/index.js', 38],
-    ['app/supabase/index.js', 39],
-    ['assets/js/boot-auth.js', 39],
+    ['app/supabase/index.js', 40],
+    ['assets/js/boot-auth.js', 40],
     ['app/modules/doctor-stack/reports/index.js', 38],
     ['app/modules/doctor-stack/doctor/index.js', 38]
   ]) {
@@ -67,14 +67,14 @@ test('current product cache and local worker retain the historical protection qu
     assert.ok(worker.includes(`${file}?v=${version}`), file);
   }
   assert.ok(stylesheet.includes('./styles/auth.css?v=39'));
-  assert.ok(read('assets/js/boot-auth.js').includes('../../app/supabase/index.js?v=39'));
+  assert.ok(read('assets/js/boot-auth.js').includes('../../app/supabase/index.js?v=40'));
   for (const file of ['auth/index.js', 'api/medical-events.js']) {
-    assert.ok(read('app/supabase/index.js').includes('./' + file + '?v=39'));
-    assert.ok(worker.includes('app/supabase/' + file + '?v=39'));
+    assert.ok(read('app/supabase/index.js').includes('./' + file + '?v=40'));
+    assert.ok(worker.includes('app/supabase/' + file + '?v=40'));
   }
-  assert.ok(read('app/supabase/auth/index.js').includes('./guard.js?v=39'));
-  assert.ok(read('app/supabase/api/medical-events.js').includes('../auth/guard.js?v=39'));
-  assert.ok(worker.includes('app/supabase/auth/guard.js?v=39'));
+  assert.ok(read('app/supabase/auth/index.js').includes('./guard.js?v=40'));
+  assert.ok(read('app/supabase/api/medical-events.js').includes('../auth/guard.js?v=40'));
+  assert.ok(worker.includes('app/supabase/auth/guard.js?v=40'));
   assert.ok(worker.includes('app/styles/auth.css?v=39'));
   assert.ok(stylesheet.includes('./styles/doctor.css?v=38'));
   assert.ok(worker.includes('app/styles/doctor.css?v=38'));
@@ -134,7 +134,7 @@ const cases = [
   ['r13', 'index.html', (s) => s.replace('semantics.js?v=24', 'semantics.js?v=99'), 'R14_CAPTURE_SCRIPT_ORDER'],
   ['r8', 'index.html', (s) => s.replace('semantics.js?v=24', 'semantics.js?v=99'), 'PRODUCT_V2_LOAD'],
   ['r13', 'index.html', (s) => s.replace('  <script src="app/modules/vitals-stack/activity/v2/activity-consumer-data-access.js"></script>', ''), 'PRODUCT_MIXED_STATE'],
-  ['r13', 'service-worker.js', (s) => s.replace("CACHE_VERSION = 'v39'", "CACHE_VERSION = 'v40'"), 'WORKER_VERSION'],
+  ['r13', 'service-worker.js', (s) => s.replace("CACHE_VERSION = 'v40'", "CACHE_VERSION = 'v41'"), 'WORKER_VERSION'],
   ['r13', 'index.html', (s) => s + '\n<script src="app/modules/vitals-stack/activity/v2/test-pwa/local-test-pwa.js"></script>', 'R14_PRODUCT_LOAD'],
   ['r13', 'index.html', (s) => s + '\n<script src="app/modules/vitals-stack/activity/index.js"></script>', 'V1_CAPTURE_LOAD'],
   ['r13', 'android/app/src/main/AndroidManifest.xml', (s) => s + '\n<!-- usesCleartextTraffic="true" -->', 'NATIVE_CLEARTEXT'],

@@ -106,7 +106,11 @@ Related docs:
 - `fetchWithAuth()` prüft aktuelle Session-/Konfigheader je Versuch; standardmäßig einmaliger Auth-Refresh bei 401/403, bei Ereignis-RPCs kein erneuter Versand, Cache allein berechtigt nicht.
 - `requireDoctorUnlock()` startet den [lokalen Sperrdialog](Unlock%20Flow%20Overview.md).
   Der Nachweis für eine neue PIN erfolgt bei bestehender Sperre mit der
-  bisherigen PIN oder dem hinterlegten Passkey. Er ersetzt keine Anmeldung.
+  bisherigen PIN oder dem hinterlegten Passkey. Für die erste PIN erlaubt
+  v40 im Web alternativ eine neue Google-Anmeldung desselben Kontos.
+  Dafür prüft der Guard über Supabase die Benutzeridentität sowie den
+  Wechsel der Sitzung und die zeitnahe OAuth-Anmeldung. Ein Token-Refresh
+  genügt nicht. Die Android-Hülle bleibt unverändert.
 
 ### 4.4 Persistenz
 - Session liegt im Supabase Client und wird persistent im Browser gehalten; im Frontend zusaetzlich Runtime-Status.

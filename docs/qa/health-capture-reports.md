@@ -1128,12 +1128,15 @@ stammen aus [EEB-EX-03](../archive/EEB-EX-03%20%28DONE%29.md).
   auslösen. Direkten Panelaufruf prüfen. Auf schmalem Bildschirm mit Passkey
   ohne PIN die automatische Abfrage abbrechen, PIN einrichten und nacheinander
   Abbruch, falsche ID sowie passenden Passkey prüfen. PIN speichern und
-  anschließend gesondert entsperren.
+  anschließend gesondert entsperren. Im Web zusätzlich die Ersteinrichtung
+  mit Google mit alter Sitzung, fremdem Konto und neuer Sitzung desselben
+  Kontos prüfen. In einem zweiten Lauf vor Speicherung eine PIN hinterlegen.
 - Erwartung: Kein Datenabruf oder sichtbarer Inhalt vor Freigabe. Danach nur das
   letzte gültige Ziel einmal. Bei Sperre DOM und Zustand leer. Arztansicht und
   Charts behalten ihren Zugang. Ohne PIN erscheint kein Feld für eine
   bisherige PIN. Nur der gültige Nachweis führt zur neuen PIN. Speichern
-  allein öffnet keine geschützten Inhalte.
+  allein öffnet keine geschützten Inhalte. Nur die neue Sitzung desselben
+  Kontos erlaubt die Google-Variante. Eine parallel gesetzte PIN bleibt erhalten.
 - Invalidiert durch: Hubfolge, Guard, Token, Panelzustand, Auth-Reset oder
   Resume.
 - Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.

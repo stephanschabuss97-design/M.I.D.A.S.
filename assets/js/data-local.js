@@ -463,10 +463,33 @@ function deleteEntryLocal(id) {
   });
 }
 
+// Compare and write in one transaction so another tab's PIN always wins.
+function saveFirstPin(credential, hash, salt, iterations, current) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(CONF, 'readwrite');
+    const store = tx.objectStore(CONF);
+    tx.onabort = () => reject(new Error('PIN setup cancelled'));
+    tx.oncomplete = () => resolve();
+    const key = store.get('lock_cred_id');
+    const pin = store.get('lock_pin_kdf');
+    const legacy = store.get('lock_pin_hash');
+    legacy.onsuccess = () => {
+      if (!current() || !credential || key.result?.value !== credential || pin.result?.value || legacy.result?.value) {
+        tx.abort();
+        return;
+      }
+      const values = { lock_pin_kdf: hash, lock_pin_salt: salt, lock_pin_iter: iterations,
+        app_lock_enabled: true, lock_prefer_pin: true };
+      for (const [key, value] of Object.entries(values)) store.put({ key, value });
+    };
+  });
+}
+
 /* ===== Export ===== */
 
 // SUBMODULE: dataLocalApi export @internal - registriert API unter AppModules.dataLocal und legt window-Globals an
 const dataLocalApi = {
+  saveFirstPin,
   initDB,
   putConf,
   getConf,

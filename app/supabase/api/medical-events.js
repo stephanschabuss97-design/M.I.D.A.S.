@@ -1,6 +1,6 @@
 import { readSupabaseConfiguration } from '../core/client.js?v=37';
 import { fetchWithAuth, headerUser } from '../core/http.js?v=37';
-import { authGuardState } from '../auth/guard.js?v=39';
+import { authGuardState } from '../auth/guard.js?v=40';
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const day = value => {

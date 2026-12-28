@@ -255,9 +255,9 @@ if (productMode === 'final') {
     lastIndexPosition = indexPosition;
     lastWorkerPosition = workerPosition;
   }
-  requireCondition((currentMode ? /const CACHE_VERSION = 'v39'/ : /const CACHE_VERSION = 'v24'/).test(worker), 'WORKER_VERSION');
+  requireCondition((currentMode ? /const CACHE_VERSION = 'v40'/ : /const CACHE_VERSION = 'v24'/).test(worker), 'WORKER_VERSION');
   productReadLoads = productOrder.length;
-  cacheVersion = currentMode ? 39 : 24;
+  cacheVersion = currentMode ? 40 : 24;
 } else {
   requireCondition(/const CACHE_VERSION = 'v6'/.test(worker), 'WORKER_VERSION');
 }
@@ -283,7 +283,7 @@ for (const relativePath of effectiveCaptureOrder) {
   lastCaptureWorkerPosition = workerPosition;
 }
 requireCondition(
-  lastCaptureIndexPosition < index.indexOf(currentMode ? 'src="app/supabase/index.js?v=39"' : 'src="app/supabase/index.js?v=24"'),
+  lastCaptureIndexPosition < index.indexOf(currentMode ? 'src="app/supabase/index.js?v=40"' : 'src="app/supabase/index.js?v=24"'),
   'R14_CAPTURE_BEFORE_SUPABASE'
 );
 

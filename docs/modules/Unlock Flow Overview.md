@@ -81,8 +81,14 @@ Ereignispanel verwirft der Guard die Freigabe und den Abgleichzustand.
   Browserabfrage für die gespeicherte ID. Abbruch erlaubt einen neuen Versuch
   innerhalb derselben gültigen Anfrage.
 - Die neue PIN wird im selben Dialog eingegeben. Ohne hinterlegte Methode
-  führt die Ersteinrichtung direkt zur Eingabe. Ein fehlender Zugriff auf
-  einen hinterlegten Passkey berechtigt nicht zur Ersteinrichtung.
+  führt die Ersteinrichtung direkt zur Eingabe.
+- Ab Webstand v40 gibt es im Browser bei hinterlegtem Passkey ohne PIN
+  zusätzlich „PIN mit Google einrichten“. Nach der Anmeldung mit demselben
+  Konto innerhalb von fünf Minuten im selben Tab die Arztansicht wieder
+  öffnen. Die nächste Sperranfrage verbraucht den Versuch. Die Transaktion
+  prüft die Passkey-ID und bricht bei inzwischen vorhandener PIN ab.
+  Bei Erfolg bleibt der Passkey manuell verfügbar und die PIN hat auf diesem
+  Gerät Vorrang. Die Eingabe der neuen PIN entsperrt den Bereich.
 - Hub zeigt Doctor-Panel erst nach Unlock.
 
 ---

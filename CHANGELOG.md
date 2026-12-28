@@ -257,6 +257,10 @@ erhalten.
 
 ### Fixed
 
+- Wer auf diesem Gerät noch keine MIDAS-PIN hat und den Passkey nicht
+  mehr nutzen kann, kann im Browser über „PIN mit Google einrichten“
+  dasselbe Konto erneut anmelden und die erste PIN festlegen.
+
 - Die Sperre der Arztansicht zeigt beim Einrichten einer PIN einen eigenen
   Bestätigungsschritt. Ohne hinterlegte PIN entfällt das bisherige leere
   PIN-Feld. Die neue PIN lässt sich auch auf schmalen Bildschirmen eingeben.

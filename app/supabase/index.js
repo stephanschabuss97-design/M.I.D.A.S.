@@ -18,7 +18,7 @@
 import * as state from './core/state.js?v=37';
 import * as client from './core/client.js?v=37';
 import * as http from './core/http.js?v=37';
-import * as auth from './auth/index.js?v=39';
+import * as auth from './auth/index.js?v=40';
 import * as realtime from './realtime/index.js?v=37';
 import * as intake from './api/intake.js?v=37';
 import * as vitals from './api/vitals.js?v=37';
@@ -27,7 +27,7 @@ import * as select from './api/select.js?v=37';
 import * as push from './api/push.js?v=37';
 import * as systemComments from './api/system-comments.js?v=38';
 import * as trendpilot from './api/trendpilot.js?v=37';
-import * as medicalEvents from './api/medical-events.js?v=39';
+import * as medicalEvents from './api/medical-events.js?v=40';
 import * as reports from './api/reports.js?v=38';
 
 // SUBMODULE: aggregation @internal - kombiniert alle Module, erkennt doppelte Exporte

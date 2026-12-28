@@ -27,7 +27,7 @@
 
 
 // SUBMODULE: imports @internal - Auth Core & UI Overlay
-import { getSessionHeaders, headerUser, headerExpiry } from '../core/http.js?v=37';
+import { getSessionHeaders, headerUser, headerExpiry, isHeaderContextCurrent } from '../core/http.js?v=37';
 import { showLoginOverlay } from './ui.js?v=37';
 import { supabaseState } from '../core/state.js?v=37';
 
@@ -338,7 +338,9 @@ function configureLockOverlay(request, message = '') {
     : 'App gesperrt';
 
   let hint;
-  if (blocked) {
+  if (request.canRecover && !setup) {
+    hint = 'Kein Zugriff auf den Passkey? Melde dich mit demselben Google-Konto an und öffne danach die Arztansicht erneut.';
+  } else if (blocked) {
     hint = 'Der bisherige Passkey ist hier nicht verfügbar. Ohne ihn kannst du auf diesem Gerät keine PIN einrichten.';
   } else if (setup) {
     hint = hasPin
@@ -366,6 +368,7 @@ function configureLockOverlay(request, message = '') {
   const setPin = document.getElementById('setPinBtn');
   setPin.hidden = !!setup || blocked;
   setPin.textContent = pinAction;
+  document.getElementById('recoverPinBtn').hidden = !request.canRecover || !!setup;
   setLockMsg(message);
 }
 
@@ -537,12 +540,16 @@ export async function requireDoctorUnlock({ hub = false, target = null } = {}) {
   }
 
   try {
-    const [credential, pin, legacy] = await Promise.all([
-      getConf(LOCK_CRED_ID_KEY), getConf(LOCK_PIN_KDF_KEY), getConf(LOCK_PIN_HASH_KEY)
+    const [credential, pin, legacy, preferPin] = await Promise.all([
+      getConf(LOCK_CRED_ID_KEY), getConf(LOCK_PIN_KDF_KEY), getConf(LOCK_PIN_HASH_KEY), getConf('lock_prefer_pin')
     ]);
     request.hasPasskey = !!credential;
     request.hasPin = !!(pin || legacy);
     request.configured = !!(credential || pin || legacy);
+    request.credential = credential;
+    request.preferPin = !!preferPin && request.hasPin;
+    request.canRecover = !!credential && !request.hasPin && !globalWindow.MidasAndroidAuth &&
+      typeof supabaseState.sbClient?.auth?.signInWithOAuth === 'function';
   } catch (_) {
     if (pendingUnlock === request) {
       invalidate();
@@ -552,7 +559,15 @@ export async function requireDoctorUnlock({ hub = false, target = null } = {}) {
   }
   request.webAuthnAvailable = await isWebAuthnAvailable();
   if (pendingUnlock !== request) return false;
-  if (request.hasPasskey && request.webAuthnAvailable) {
+  const recovery = takePinRecovery();
+  if (recovery && request.canRecover) {
+    configureLockOverlay(request, 'Anmeldung wird geprüft …');
+    lockUi(true, request);
+    request.recovery = recovery;
+    await finishPinRecovery();
+    return hub ? result : false;
+  }
+  if (request.hasPasskey && request.webAuthnAvailable && !request.preferPin) {
     const ok = await (hub ? Promise.race([unlockWithPasskey(), result]) : unlockWithPasskey());
     if (pendingUnlock !== request) return hub ? result : ok;
     if (ok) return true;
@@ -726,6 +741,65 @@ const unlockWithPasskey = serializeUnlock(async request => {
   }
 });
 
+// One tab, one attempt. The marker is not an authorization or a stored token.
+const recoveryKey = 'midas.first-pin.v1';
+function takePinRecovery() {
+  try {
+    const raw = sessionStorage.getItem(recoveryKey);
+    sessionStorage.removeItem(recoveryKey);
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
+async function verifiedLogin(request) {
+  const headers = await getSessionHeaders();
+  if (!owner || request !== pendingUnlock || headerUser(headers) !== owner) throw new Error();
+  const jwt = headers.Authorization.slice(7);
+  const { data, error } = await supabaseState.sbClient.auth.getUser(jwt);
+  if (error || data?.user?.id !== owner || data.user.is_anonymous) throw new Error();
+  const claims = JSON.parse(new TextDecoder().decode(b64u.dec(jwt.split('.')[1])));
+  if (!claims.session_id || claims.sub !== owner || claims.app_metadata?.provider !== 'google') throw new Error();
+  const binding = await sha256(JSON.stringify([claims.iss, owner, request.credential]));
+  const session = await sha256(claims.session_id);
+  if (!await isHeaderContextCurrent(headers) || request !== pendingUnlock ||
+      request.generation !== supabaseState.clientGeneration) throw new Error();
+  return { binding, session, claims, headers };
+}
+
+const startPinRecovery = serializeUnlock(async request => {
+  if (!request.canRecover || request.setup) return;
+  try {
+    const { binding, session } = await verifiedLogin(request);
+    sessionStorage.setItem(recoveryKey, JSON.stringify({ binding, session, start: Date.now() }));
+    const { error } = await supabaseState.sbClient.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } }
+    });
+    if (error) throw error;
+  } catch {
+    takePinRecovery();
+    if (pendingUnlock === request) setLockMsg('Google-Anmeldung konnte nicht gestartet werden. Bitte erneut versuchen.');
+  }
+});
+
+const finishPinRecovery = serializeUnlock(async request => {
+  try {
+    const prior = request.recovery;
+    const login = await verifiedLogin(request);
+    const age = Date.now() - prior.start;
+    if (!Number.isFinite(age) || age < 0 || age > 300000 || prior.binding !== login.binding ||
+        !prior.session || prior.session === login.session ||
+        !login.claims.amr?.some(a => a.method === 'oauth' && a.timestamp * 1000 >= prior.start - 30000)) throw new Error();
+    request.recoveryHeaders = login.headers;
+    request.setup = setPinInteractive;
+    await runSetup(request);
+  } catch {
+    if (pendingUnlock === request) setLockMsg('Neue Anmeldung mit demselben Google-Konto erforderlich.');
+  } finally {
+    request.recoveryHeaders = null;
+  }
+});
+
 // SUBMODULE: setPinInteractive @internal - Interaktive PIN-Erstellung
 const setPinInteractive = async request => {
   const pin = await promptForPin(request);
@@ -735,6 +809,14 @@ const setPinInteractive = async request => {
   const saltBytes = u8(16);
   const hash = await derivePinHash(pin, saltBytes, LOCK_PIN_DEFAULT_ITER);
   if (pendingUnlock !== request) return false;
+  if (request.recoveryHeaders) {
+    if (!await isHeaderContextCurrent(request.recoveryHeaders) || request !== pendingUnlock) throw new Error();
+    await globalWindow.AppModules.dataLocal.saveFirstPin(request.credential, hash, b64u.enc(saltBytes),
+      LOCK_PIN_DEFAULT_ITER, () => pendingUnlock === request && request.generation === supabaseState.clientGeneration);
+    request.canRecover = false;
+    if (request === pendingUnlock) setLockMsg('PIN eingerichtet. Bitte mit der neuen PIN entsperren.');
+    return true;
+  }
   await putConf(LOCK_PIN_KDF_KEY, hash);
   await putConf(LOCK_PIN_SALT_KEY, b64u.enc(saltBytes));
   await putConf(LOCK_PIN_ITER_KEY, LOCK_PIN_DEFAULT_ITER);
@@ -757,6 +839,7 @@ async function runSetup(request) {
     if (await setup(request)) {
       request.configured = true;
       if (setup === setPinInteractive) request.hasPin = true;
+      if (request.hasPin) request.canRecover = false;
     }
   } catch {
     if (request === pendingUnlock) invalidate();
@@ -858,6 +941,7 @@ export function bindAppLockButtons() {
   const btnPin = document.getElementById('unlockPinBtn');
   const btnSetPass = document.getElementById('setupPasskeyBtn');
   const btnSetPin = document.getElementById('setPinBtn');
+  document.getElementById('recoverPinBtn')?.addEventListener('click', startPinRecovery);
   if (btnPass) btnPass.addEventListener('click', unlockWithPasskey);
   if (btnPin) btnPin.addEventListener('click', unlockWithPin);
   if (btnSetPass) btnSetPass.addEventListener('click', () => requestSetup(registerPasskey));
