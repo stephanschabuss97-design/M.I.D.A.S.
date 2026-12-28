@@ -5,7 +5,7 @@
  * Submodules:
  *  - globals (AppModules, diag, Scroll-State)
  *  - access-control (Doctor-Unlock-Logik und Fehlerbehandlung)
- *  - renderDoctor (Haupt-Renderer mit Zugriffsschutz, Scrollwiederherstellung und Lösch-Handling)
+ *  - renderDoctor (Haupt-Renderer mit Zugriffsschutz, Scrollwiederherstellung und Seitennavigation)
  *  - renderDoctorDay (Template-Funktion für Tageskarten)
  *  - exportDoctorJson (Exportfunktion für alle Gesundheitsdaten als JSON)
  *  - doctorApi (Registrierung im global.AppModules-Namespace)
@@ -37,36 +37,6 @@
   const DOCTOR_TABS = ['bp', 'body', 'lab', 'activity'];
   const MAX_DOCTOR_RANGE_DAYS = 400;
   let __doctorActiveTab = DOCTOR_TABS[0];
-  let __doctorScrollSnapshot = { top: 0, ratio: 0 };
-  const doctorRefreshLogInflight = new Map();
-  const doctorRefreshKey = (reason, from, to) =>
-    `${reason || 'manual'}|${from || 'n/a'}|${to || 'n/a'}`;
-  const logDoctorRefreshStart = (reason, from, to) => {
-    const key = doctorRefreshKey(reason, from, to);
-    const entry = doctorRefreshLogInflight.get(key);
-    if (entry) {
-      entry.count += 1;
-      return key;
-    }
-    doctorRefreshLogInflight.set(key, { count: 1 });
-    diag.add?.(
-      `[doctor] refresh start reason=${reason} range=${from || 'n/a'}..${to || 'n/a'}`
-    );
-    return key;
-  };
-  const logDoctorRefreshEnd = (reason, from, to, status = 'done', detail, severity) => {
-    const key = doctorRefreshKey(reason, from, to);
-    const entry = doctorRefreshLogInflight.get(key);
-    doctorRefreshLogInflight.delete(key);
-    const count = entry?.count || 1;
-    const suffix = count > 1 ? ` (x${count})` : '';
-    const extra = detail ? ` – ${detail}` : '';
-    const opts = severity ? { severity } : undefined;
-    diag.add?.(
-      `[doctor] refresh ${status} reason=${reason} range=${from || 'n/a'}..${to || 'n/a'}${extra}${suffix}`,
-      opts
-    );
-  };
   const getSupabaseApi = () => global.AppModules?.supabase || {};
   const toast =
     global.toast ||
@@ -84,7 +54,7 @@
     try {
       const d = new Date(`${iso}T00:00:00Z`);
       if (Number.isNaN(d.getTime())) throw new Error('invalid');
-      return d.toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+      return d.toLocaleDateString('de-AT', { timeZone: 'Europe/Vienna', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
     } catch (_) {
       return '-';
     }
@@ -93,13 +63,6 @@
     warning: { label: 'Warnung', className: 'is-warning' },
     critical: { label: 'Kritisch', className: 'is-critical' }
   };
-  const TRENDPILOT_STATUS_LABELS = {
-    none: 'Kein Arzt-Status',
-    planned: 'Arztabklärung geplant',
-    done: 'Arztabklärung erledigt'
-  };
-  const getDoctorStatusLabel = (status) =>
-    TRENDPILOT_STATUS_LABELS[status] || TRENDPILOT_STATUS_LABELS.none;
   const getSeverityMeta = (severity) =>
     TRENDPILOT_SEVERITY_META[severity] || { label: 'Info', className: 'is-info' };
 
@@ -148,11 +111,18 @@
     const state = api?.authGuardState;
     return state && typeof state === 'object' ? state : null;
   };
-  const isDoctorUnlockedSafe = () => {
-    if (typeof global.__doctorUnlocked !== 'undefined') {
-      return !!global.__doctorUnlocked;
-    }
-    return !!getAuthGuardState()?.doctorUnlocked;
+  const el = (id) => global.document?.getElementById(id);
+  const isDoctorUnlockedSafe = () => !!getAuthGuardState()?.doctorUnlocked
+    && getSupabaseState().authState === 'auth'
+    && !global.document?.body?.classList.contains('app-locked');
+  const doctorVisible = () => el('hubDoctorPanel')?.classList.contains('hub-panel-open');
+  const currentAccess = () => {
+    const { lastUserId, clientGeneration } = getSupabaseState();
+    const lifecycle = primaryReportState.lifecycle;
+    return () => doctorVisible() && isDoctorUnlockedSafe() && !!lastUserId
+      && primaryReportState.lifecycle === lifecycle
+      && getSupabaseState().lastUserId === lastUserId
+      && getSupabaseState().clientGeneration === clientGeneration;
   };
   const requestDoctorUnlock = async () => {
     const unlockFn = global.AppModules?.supabase?.requireDoctorUnlock;
@@ -161,89 +131,11 @@
     }
     return fallbackRequireDoctorUnlock();
   };
-  const logDoctorError = (msg, err) => {
-    const detail = err?.message || err;
-    diag.add?.(`[doctor] ${msg}: ${detail}`);
-    if (err) {
-      logDoctorConsole('error', `[doctor] ${msg}`, err);
-    } else {
-      logDoctorConsole('error', `[doctor] ${msg}`);
-    }
-  };
-
-  const resolveTrendpilotFetcher = () => {
-    const api = getSupabaseApi();
-    if (typeof api.fetchTrendpilotEventsRange === 'function') return api.fetchTrendpilotEventsRange;
-    return typeof api.fetchSystemCommentsRange === 'function' ? api.fetchSystemCommentsRange : null;
-  };
-
-  const resolveTrendpilotDeleter = () => {
-    const api = getSupabaseApi();
-    if (typeof api.deleteTrendpilotEvent === 'function') return api.deleteTrendpilotEvent;
-    return typeof api.deleteSystemComment === 'function' ? api.deleteSystemComment : null;
-  };
-
-  const resolveTrendpilotAckSetter = () => {
-    const api = getSupabaseApi();
-    return typeof api.setTrendpilotAck === 'function' ? api.setTrendpilotAck : null;
-  };
-
-  const resolveTrendpilotStatusSetter = () => {
-    const api = getSupabaseApi();
-    return typeof api.setSystemCommentDoctorStatus === 'function'
-      ? api.setSystemCommentDoctorStatus
-      : null;
-  };
+  const logDoctorError = (msg) => diag.add?.('[doctor] ' + msg);
 
   const resolveLabRangeLoader = () => {
     const api = getSupabaseApi();
     return typeof api.loadLabEventsRange === 'function' ? api.loadLabEventsRange : null;
-  };
-
-  let activityConsumerController = null;
-  let activityConsumerHost = null;
-
-  const closeActivityConsumer = () => {
-    activityConsumerController?.close?.();
-  };
-
-  const lockActivityConsumer = () => {
-    activityConsumerController?.lock?.();
-  };
-
-  const ensureActivityConsumer = (host) => {
-    if (activityConsumerController && activityConsumerHost === host) {
-      return activityConsumerController;
-    }
-    activityConsumerController?.destroy?.();
-    const view = appModules?.doctor?.activityConsumerView;
-    if (typeof view?.create !== 'function') {
-      throw new Error('activity consumer view unavailable');
-    }
-    activityConsumerHost = host;
-    activityConsumerController = view.create({
-      host,
-      unlocked: true,
-      async deleteV1(unit) {
-        if (unit?.source !== 'activity_v1') {
-          throw new Error('activity delete source rejected');
-        }
-        if (!global.confirm?.(`Alle Trainingseinträge für ${unit.day} löschen?`)) {
-          return;
-        }
-        const result = await deleteRemoteByType(unit.day, 'activity_event');
-        if (!result?.ok) {
-          throw Object.assign(new Error('activity delete failed'), {
-            status: Number(result?.status) || null
-          });
-        }
-      },
-      diagnose({ operation, code, status }) {
-        const safeStatus = Number.isInteger(status) ? status : 'none';
-        diag.add?.(`[doctor-activity] ${operation} code=${code} status=${safeStatus}`);
-      }
-    });
-    return activityConsumerController;
   };
 
   const resolveUserIdFetcher = () => {
@@ -251,29 +143,6 @@
     return typeof api.getUserId === 'function' ? api.getUserId : null;
   };
 
-  const loadLabEventsSafe = async (from, to) => {
-    const loader = resolveLabRangeLoader();
-    const uidFetcher = resolveUserIdFetcher();
-    if (typeof loader !== 'function' || typeof uidFetcher !== 'function') return [];
-    const uid = await uidFetcher();
-    if (!uid) return [];
-    const rows = await loader({ user_id: uid, from, to });
-    return Array.isArray(rows) ? rows : [];
-  };
-
-  const renderTrendpilotActionButton = (status, current) => {
-    const isActive = status === (current || 'none');
-    const label =
-      status === 'planned'
-        ? 'Arztabklärung geplant'
-        : status === 'done'
-          ? 'Erledigt'
-          : 'Zurücksetzen';
-    return `<button class="btn ghost ${isActive ? 'is-active' : ''}" data-doctor-status="${status}">${label}</button>`;
-  };
-
-  
-  
   const formatTrendpilotRange = (entry, fmtDateDE) => {
     const from = entry?.window_from || entry?.day || '';
     const to = entry?.window_to || entry?.day || '';
@@ -369,7 +238,7 @@
     if (unavailable) {
       body = '<div class="doctor-trendpilot-empty">Trendpilot-Hinweise momentan nicht verfügbar.</div>';
     } else if (!entries?.length) {
-      body = '<div class="doctor-trendpilot-empty">Keine Trendpilot-Hinweise in diesem Zeitraum.</div>';
+      body = '<div class="doctor-trendpilot-empty">Keine Trendpilot-Hinweise vorhanden.</div>';
     } else {
       const rows = entries.map((entry) => renderTrendpilotRow(entry, fmtDateDE)).join('');
       body = `<div class="doctor-trendpilot-list">${rows}</div>`;
@@ -386,16 +255,6 @@
     ${body}
   </div>
 </details>`;
-  };
-
-  const updateTrendpilotStatusUi = (row, status) => {
-    if (!row) return;
-    row.querySelectorAll('[data-doctor-status]').forEach((btn) => {
-      const btnStatus = btn.getAttribute('data-doctor-status');
-      btn.classList.toggle('is-active', btnStatus === status);
-    });
-    const labelEl = row.querySelector('[data-status-label]');
-    if (labelEl) labelEl.textContent = getDoctorStatusLabel(status);
   };
 
   const getDoctorTabPanels = () => {
@@ -416,21 +275,10 @@
     result: null,
     promise: null,
     createInFlight: false,
-    createVersion: 0
+    pending: null,
+    check: null
   };
   let reportCreateOpener = null;
-
-  const liveRangeState = {
-    version: 0,
-    from: '',
-    to: '',
-    status: 'idle',
-    userSelected: false,
-    loadedKey: '',
-    dirty: true
-  };
-
-  const liveRangeKey = (from, to) => `${from || ''}|${to || ''}`;
 
   const validateLiveRange = (from, to) => {
     const reportsModule = global.AppModules?.reports;
@@ -475,94 +323,6 @@
     return 'Bitte einen vollständigen gültigen Zeitraum wählen.';
   };
 
-  const setLiveRangeStatus = (message, state = 'loading') => {
-    const statusEl = global.document?.getElementById('doctorLiveRangeStatus');
-    if (!statusEl) return;
-    statusEl.textContent = message || '';
-    statusEl.hidden = !message;
-    statusEl.classList.toggle('is-error', state === 'error');
-    statusEl.classList.toggle('is-partial', state === 'partial');
-    statusEl.dataset.state = state;
-  };
-
-  const setLiveRangePanelsMessage = (message) => {
-    Object.values(getDoctorTabPanels()).forEach((panel) => {
-      if (!panel) return;
-      panel.textContent = message;
-      panel.classList.add('u-doctor-placeholder');
-    });
-  };
-
-  const clearLiveRangePanelState = () => {
-    Object.values(getDoctorTabPanels()).forEach((panel) => {
-      panel?.classList.remove('u-doctor-placeholder');
-    });
-  };
-
-  const clearLiveRangePanels = () => {
-    Object.values(getDoctorTabPanels()).forEach((panel) => {
-      if (!panel) return;
-      panel.innerHTML = '';
-      panel.classList.remove('u-doctor-placeholder');
-    });
-  };
-
-  const resetLiveRangeState = () => {
-    liveRangeState.version += 1;
-    liveRangeState.from = '';
-    liveRangeState.to = '';
-    liveRangeState.status = 'idle';
-    liveRangeState.userSelected = false;
-    liveRangeState.loadedKey = '';
-    liveRangeState.dirty = true;
-    setLiveRangeStatus('');
-    clearLiveRangePanels();
-  };
-
-  const invalidateLiveDetails = ({ clear = false } = {}) => {
-    liveRangeState.version += 1;
-    liveRangeState.status = 'idle';
-    liveRangeState.loadedKey = '';
-    liveRangeState.dirty = true;
-    closeActivityConsumer();
-    setLiveRangeStatus('');
-    if (clear) clearLiveRangePanels();
-  };
-
-  const closeLiveDetails = () => {
-    liveRangeState.version += 1;
-    if (liveRangeState.status === 'loading' || liveRangeState.status === 'queued') {
-      liveRangeState.loadedKey = '';
-      liveRangeState.dirty = true;
-    }
-    liveRangeState.status = liveRangeState.dirty ? 'idle' : 'ready';
-    closeActivityConsumer();
-    setLiveRangeStatus('');
-  };
-
-  const initializeLiveRangeFromReport = (report) => {
-    if (liveRangeState.userSelected) return false;
-    const fromInput = global.document?.getElementById('from');
-    const toInput = global.document?.getElementById('to');
-    if (!fromInput || !toInput) return false;
-    const from = report?.period?.from || report?.payload?.period?.from || '';
-    const to = report?.period?.to || report?.payload?.period?.to || '';
-    const validation = validateLiveRange(from, to);
-    if (!validation.valid) return false;
-    fromInput.value = from;
-    toInput.value = to;
-    return true;
-  };
-
-  const readLiveDetailRange = () => {
-    const from = global.document?.getElementById('from')?.value || '';
-    const to = global.document?.getElementById('to')?.value || '';
-    const validation = validateLiveRange(from, to);
-    return validation.valid
-      ? { from: validation.from, to: validation.to, source: 'live_details' }
-      : null;
-  };
-
   const readPrimaryReportRange = () => {
     const report = primaryReportState.result?.report || null;
     const from = report?.period?.from || report?.payload?.period?.from || '';
@@ -573,123 +333,81 @@
       : null;
   };
 
-  const getActiveConsumerRange = () => {
-    const details = global.document?.getElementById('doctorDailyWrap');
-    if (details && !details.hidden) {
-      return readLiveDetailRange();
-    }
-    return readPrimaryReportRange()
-      || readLiveDetailRange()
-      || null;
+  const shiftDay = (day, offset) =>
+    new Date(Date.parse(day) + offset * 86400000).toISOString().slice(0, 10);
+  const fallbackPeriod = () => {
+    const to = getReportsModule().getViennaToday();
+    return { from: shiftDay(to, -90), to };
   };
-
-  const queueLiveRangeRefresh = () => {
-    const details = global.document?.getElementById('doctorDailyWrap');
-    if (!details || details.hidden) {
-      invalidateLiveDetails();
-      return Promise.resolve(false);
+  let periodOpener = null;
+  let exportTask = null;
+  function closePeriod(focus = true) {
+    const form = el('doctorPeriod');
+    if (form) {
+      form.hidden = true;
+      form.reset();
     }
-    const from = global.document?.getElementById('from')?.value || '';
-    const to = global.document?.getElementById('to')?.value || '';
-    const validation = validateLiveRange(from, to);
-    liveRangeState.version += 1;
-    const requestVersion = liveRangeState.version;
-    liveRangeState.from = from;
-    liveRangeState.to = to;
-    liveRangeState.userSelected = true;
-    liveRangeState.loadedKey = '';
-    liveRangeState.dirty = true;
-    if (!validation.valid) {
-      liveRangeState.status = 'error';
-      const message = getLiveRangeErrorMessage(validation);
-      setLiveRangeStatus(message, 'error');
-      setLiveRangePanelsMessage(message);
-      return Promise.resolve(false);
+    periodOpener?.setAttribute('aria-expanded', 'false');
+    if (focus) periodOpener?.focus();
+    periodOpener = null;
+  }
+  function checkPeriod() {
+    const result = validateLiveRange(el('doctorPeriodFrom').value, el('doctorPeriodTo').value);
+    const count = (Date.parse(result.to) - Date.parse(result.from)) / 86400000 + 1;
+    el('doctorPeriodDays').textContent = result.valid ? (count === 1 ? '1 Tag' : count + ' Tage') : '';
+    el('doctorPeriodError').hidden = result.valid;
+    el('doctorPeriodError').textContent = result.valid ? '' : getLiveRangeErrorMessage(result);
+    return result;
+  }
+  async function openConsumerPeriod(action) {
+    if (!isStageReady() || !doctorVisible() || primaryReportState.createInFlight) return;
+    if (!isDoctorUnlockedSafe()) {
+      const guard = getAuthGuardState();
+      if (!guard) return;
+      guard.pendingAfterUnlock = action;
+      if (!await requestDoctorUnlock() || !guard.pendingAfterUnlock) return;
+      guard.pendingAfterUnlock = null;
     }
-    liveRangeState.status = 'queued';
-    setLiveRangeStatus(
-      `Einzelwerte ${fmtDateDE(from)} bis ${fmtDateDE(to)} werden geladen ...`,
-      'loading'
-    );
-    setLiveRangePanelsMessage('Einzelwerte werden geladen ...');
-    if (typeof global.requestUiRefresh !== 'function') {
-      liveRangeState.status = 'error';
-      const message =
-        `Einzelwerte ${fmtDateDE(from)} bis ${fmtDateDE(to)} konnten nicht aktualisiert werden.`;
-      setLiveRangeStatus(message, 'error');
-      setLiveRangePanelsMessage(message);
-      return Promise.resolve(false);
+    const current = currentAccess();
+    if (primaryReportState.promise) await primaryReportState.promise;
+    if (!current()) return;
+    const chart = action === 'chart';
+    const button = el(chart ? 'doctorChartBtn' : 'doctorExportJson');
+    if (button === periodOpener) return closePeriod();
+    closePeriod(false);
+    closeReportCreatePanel({ restoreFocus: false });
+    periodOpener = button;
+    button.setAttribute('aria-expanded', 'true');
+    const range = readPrimaryReportRange() || fallbackPeriod();
+    const form = el('doctorPeriod');
+    form.dataset.action = action;
+    el('doctorExportScope').hidden = chart;
+    el('doctorPeriodTitle').textContent = chart ? 'Verlauf' : 'Export JSON';
+    el('doctorPeriodSubmit').textContent = chart ? 'Verlauf anzeigen' : 'JSON herunterladen';
+    el('doctorPeriodFrom').value = range.from;
+    el('doctorPeriodTo').value = range.to;
+    for (const input of form.querySelectorAll('input')) input.max = getReportsModule().getViennaToday();
+    checkPeriod();
+    form.hidden = false;
+    el('doctorPeriodFrom').focus({ preventScroll: true });
+    form.scrollIntoView({ block: 'nearest' });
+  }
+  function submitPeriod(event) {
+    event.preventDefault();
+    if (!periodOpener || !currentAccess()()) return;
+    const { valid, from, to } = checkPeriod();
+    if (!valid) return;
+    const action = event.currentTarget.dataset.action;
+    closePeriod();
+    if (action === 'chart') {
+      appModules.charts.chartPanel.show({ range: { from, to }, metric: 'bp' });
+      global.requestUiRefresh({ reason: 'doctor:chart-open', doctor: false, chart: true });
+    } else if (action === 'export' && !exportTask) {
+      const task = downloadExport({ from, to });
+      exportTask = task;
+      task.finally(() => { if (exportTask === task) exportTask = null; });
     }
-    const handleRefreshFailure = (err) => {
-      const currentFrom = global.document?.getElementById('from')?.value || '';
-      const currentTo = global.document?.getElementById('to')?.value || '';
-      if (
-        liveRangeState.version !== requestVersion
-        || currentFrom !== from
-        || currentTo !== to
-      ) {
-        return false;
-      }
-      const message =
-        `Einzelwerte ${fmtDateDE(from)} bis ${fmtDateDE(to)} konnten nicht aktualisiert werden.`;
-      liveRangeState.status = 'error';
-      setLiveRangeStatus(message, 'error');
-      setLiveRangePanelsMessage(message);
-      logDoctorError('live range refresh failed', err);
-      return false;
-    };
-    try {
-      return Promise.resolve(global.requestUiRefresh({
-        reason: 'doctor:range-change',
-        doctor: true
-      })).catch(handleRefreshFailure);
-    } catch (err) {
-      return Promise.resolve(handleRefreshFailure(err));
-    }
-  };
-
-  const beginLiveRangeRender = (from, to) => {
-    const reuseQueuedVersion =
-      liveRangeState.status === 'queued'
-      && liveRangeState.from === from
-      && liveRangeState.to === to;
-    if (!reuseQueuedVersion) liveRangeState.version += 1;
-    liveRangeState.from = from;
-    liveRangeState.to = to;
-    liveRangeState.status = 'loading';
-    const version = liveRangeState.version;
-    setLiveRangeStatus(
-      `Einzelwerte ${fmtDateDE(from)} bis ${fmtDateDE(to)} werden geladen ...`,
-      'loading'
-    );
-    setLiveRangePanelsMessage('Einzelwerte werden geladen ...');
-    return { version, from, to };
-  };
-
-  const isLiveRangeRequestCurrent = (request) => {
-    if (!request || liveRangeState.version !== request.version) return false;
-    const currentFrom = global.document?.getElementById('from')?.value || '';
-    const currentTo = global.document?.getElementById('to')?.value || '';
-    return currentFrom === request.from && currentTo === request.to;
-  };
-
-  const finishLiveRangeRequest = (request, { partial = false } = {}) => {
-    if (!isLiveRangeRequestCurrent(request)) return false;
-    liveRangeState.status = 'ready';
-    liveRangeState.loadedKey = partial ? '' : liveRangeKey(request.from, request.to);
-    liveRangeState.dirty = partial;
-    if (partial) {
-      setLiveRangeStatus(
-        `Einzelwerte ${fmtDateDE(request.from)} bis ${fmtDateDE(request.to)}: `
-          + 'Einzelne Datenbereiche konnten nicht geladen werden.',
-        'partial'
-      );
-    } else {
-      setLiveRangeStatus('');
-    }
-    clearLiveRangePanelState();
-    return true;
-  };
+  }
 
   const setPrimaryReportStatus = (message, state = 'loading') => {
     const doc = global.document;
@@ -729,22 +447,44 @@
     const submitBtn = doc?.getElementById('doctorReportCreateSubmit');
     const fromInput = doc?.getElementById('doctorReportFrom');
     const toInput = doc?.getElementById('doctorReportTo');
+    for (const id of ['doctorReportCreateCancel', 'doctorReportCreateDismiss']) el(id).disabled = busy;
     if (submitBtn) submitBtn.disabled = busy;
     if (fromInput) fromInput.disabled = busy;
     if (toInput) toInput.disabled = busy;
   };
 
-  const resetDoctorState = ({ clearDom = true, status = 'loading' } = {}) => {
+  const resetDoctorState = ({ clearDom = true, status = 'loading', preserveUnlock = false } = {}) => {
+    localOwner ??= getSupabaseState().lastUserId || null;
+    const guard = getAuthGuardState();
+    if (!preserveUnlock && guard) {
+      guard.pendingAfterUnlock = null;
+      if (guard.doctorUnlocked) {
+        // The guard setter synchronously calls reset with preserveUnlock.
+        guard.doctorUnlocked = false;
+        return;
+      }
+    }
+    closePeriod(false);
+    if (exportTask) {
+      exportTask = null;
+      el('doctorExportJson').disabled = false;
+      el('doctorExportJson').textContent = 'Export JSON';
+    }
+    if (appModules.charts?.chartPanel?.open) appModules.charts.chartPanel.hide();
+    if (el('doctorPrimaryReportTitle')) el('doctorPrimaryReportTitle').textContent = 'Gespeicherter Bericht';
+    el('doctorReportCreateForm')?.reset();
     primaryReportState.lifecycle += 1;
-    primaryReportState.createVersion += 1;
+    primaryReportState.check = null;
+    primaryReportState.pending = null;
+    el('doctorReportReload').hidden = true;
+    el('doctorNewRangeReportBtn').disabled = true;
     primaryReportState.userId = null;
     primaryReportState.status = 'idle';
     primaryReportState.result = null;
     primaryReportState.promise = null;
     primaryReportState.createInFlight = false;
     setReportCreateBusy(false);
-    lockActivityConsumer();
-    resetLiveRangeState();
+    clearHistory();
     closeReportCreatePanel({ restoreFocus: false });
     const doc = global.document;
     const details = doc?.getElementById('doctorDailyWrap');
@@ -762,7 +502,8 @@
   };
 
   const beginDoctorPanelLifecycle = () => {
-    resetDoctorState({ clearDom: true });
+    resetDoctorState({ clearDom: true, preserveUnlock: true });
+    if (scrollRoot()) scrollRoot().scrollTop = 0;
     return primaryReportState.lifecycle;
   };
 
@@ -796,7 +537,7 @@
       if (!btn || !btn.closest('#doctor')) return;
       const tab = btn.getAttribute('data-doctor-tab');
       if (!tab) return;
-      setDoctorActiveTab(tab);
+      switchTab(tab);
     });
     doc.addEventListener('keydown', (event) => {
       const btn = event.target?.closest?.('[data-doctor-tab]');
@@ -820,8 +561,8 @@
       }
       event.preventDefault();
       const nextButton = tabButtons[nextIndex];
-      setDoctorActiveTab(nextButton.getAttribute('data-doctor-tab'));
-      nextButton.focus();
+      switchTab(nextButton.getAttribute('data-doctor-tab'));
+      nextButton.focus({ preventScroll: true });
     });
     setDoctorActiveTab(__doctorActiveTab);
     doc.__doctorTabsBound = true;
@@ -833,180 +574,487 @@
     bindDoctorTabs();
   }
 
-  async function loadTrendpilotEntries(from, to) {
-    const api = getSupabaseApi();
-    const fetcher = resolveTrendpilotFetcher();
-    if (typeof fetcher !== 'function') return [];
-    const order = typeof api.fetchTrendpilotEventsRange === 'function' ? 'window_from.desc' : 'day.desc';
-    const result = await fetcher({ from, to, order });
-    return Array.isArray(result) ? result : [];
+  // A page is published as a unit, only while this panel, tab and session still own it.
+  const pages = new Map();
+  const detailsOpen = () => doctorVisible() && !el('doctorDailyWrap')?.hidden && isDoctorUnlockedSafe();
+  const hostFor = (tab) => tab === 'trend' ? el('doctorTrendpilot') : getDoctorTabPanels()[tab];
+  const headerHeight = () => el('hubDoctorTitle').parentElement.offsetHeight;
+  const scrollRoot = () => el('hubDoctorContent')?.closest('.hub-panel-scroll');
+  const labelFor = { bp: 'Blutdruck und Notizen', body: 'Körperwerte', lab: 'Laborwerte',
+    activity: 'Training', trend: 'Trendpilot-Hinweise' };
+
+  let trainingLink;
+  function clearHistory() {
+    const link = trainingLink;
+    trainingLink = null;
+    link?.close?.();
+    appModules.doctorCorrections?.reset();
+    pages.clear();
+    for (const tab of [...DOCTOR_TABS, 'trend']) hostFor(tab)?.replaceChildren();
   }
 
+  function switchTab(tab) {
+    if (!detailsOpen() || tab === __doctorActiveTab) return;
+    if (trainingLink && !trainingLink.close) trainingLink = null;
+    const previous = pages.get(__doctorActiveTab);
+    const scroller = scrollRoot();
+    const view = el('doctorView');
+    const inset = headerHeight() + el('doctorTabBpBtn').parentElement.offsetHeight + 8;
+    const position = () => scroller.getBoundingClientRect().top + inset - view.getBoundingClientRect().top;
+    if (previous) {
+      previous.offset = Math.max(0, position());
+      previous.request = null;
+      showFooter(previous);
+    }
+    // Keep room for the first card while an uncached tab is loading. Otherwise
+    // the browser clamps scrollTop to the temporary (empty) list height.
+    view.style.minHeight = Math.max(0, scroller.clientHeight - inset) + 'px';
+    setDoctorActiveTab(tab);
+    loadPage(tab);
+    const target = pages.get(tab)?.offset || 0;
+    scroller.scrollTop += target - position();
+  }
 
-  async function onTrendpilotAction(event) {
-    const btn = event.target.closest('[data-trendpilot-action]');
-    if (!btn) return;
-    const action = btn.getAttribute('data-trendpilot-action');
-    const row = btn.closest('[data-trendpilot-id]');
-    if (!row) return;
-    const id = row.getAttribute('data-trendpilot-id');
-    if (!id) return;
+  async function activityPage({ userId, before, current }) {
+    const through = before ? shiftDay(before, -1) : getReportsModule().getViennaToday();
+    const to = await getSupabaseApi().findActivityDay(userId, through);
+    if (!to) return { rows: [], before: null };
+    let width = 60;
+    while (current()) {
+      const from = shiftDay(to, 1 - width);
+      try {
+        const snapshot = await appModules.activityV2.consumerDataAccess.loadSnapshot({ from, to });
+        if (snapshot.units.at(-1)?.day !== to) throw new Error('Activity boundary changed');
+        return { rows: snapshot.units, before: from };
+      } catch (error) {
+        if (error.code !== 'LIMIT_EXCEEDED' || width === 1) throw error;
+        width = Math.ceil(width / 2);
+      }
+    }
+    throw new Error('Closed');
+  }
 
-    if (action === 'ack') {
-    if (btn.disabled) return;
-      const setter = resolveTrendpilotAckSetter();
-      if (typeof setter !== 'function') {
-        toast('Trendpilot-Ack kann nicht gesetzt werden.');
+  // Legacy local entries have no owner. Never carry them across a change of identity.
+  let localOwner;
+  function acceptsLocalEntry(row) {
+    const id = getSupabaseState().lastUserId;
+    return !!id && (row.user_id || localOwner) === id;
+  }
+
+  async function localPage(tab) {
+    if (tab === 'activity' || tab === 'trend') return { rows: [] };
+    const entries = await getAllEntries();
+    const local = entries.filter(row => row.date && acceptsLocalEntry(row));
+    if (tab === 'lab') return { rows: buildLabRowsFromLocalEntries(local) };
+    const rows = buildDailyFromLocalEntries(local).filter(row => tab === 'body'
+      ? [row.weight, row.waist_cm, row.fat_pct, row.muscle_pct].some(x => x != null)
+      : row.notes || row.morning.sys != null || row.evening.sys != null);
+    return { rows };
+  }
+
+  function showFooter(page) {
+    const { tab, footer, more, status, rows, offline } = page;
+    const busy = !!page.request;
+    footer.hidden = false;
+    more.hidden = (busy && page.refresh) || (page.done && !page.error && !offline);
+    more.disabled = busy;
+    more.textContent = busy ? 'Wird geladen …' : page.error ? 'Erneut versuchen'
+      : offline ? 'Online neu laden' : tab === 'trend' ? 'Ältere Hinweise' : 'Ältere Einträge';
+    status.textContent = busy && page.refresh ? 'Wird aktualisiert …'
+      : page.refresh && page.error ? 'Aktualisierung fehlgeschlagen. Bisheriger Stand.'
+      : page.error ? labelFor[tab] + ' konnten nicht geladen werden.'
+      : offline && tab === 'trend' ? 'Trendpilot-Hinweise sind offline nicht verfügbar.'
+      : offline ? (rows.length ? 'Offline · Lokaler Teilbestand.' : 'Offline · Keine lokale Ansicht verfügbar.')
+      : !page.done ? '' : rows.length ? 'Ende der Liste' : 'Keine Einträge vorhanden.';
+    if (offline) {
+      if (busy || page.error) status.textContent = 'Offline · ' + (status.textContent || 'Wird geladen …');
+      footer.parentElement.prepend(footer);
+    }
+  }
+
+  function makePage(tab) {
+    const host = hostFor(tab);
+    host.replaceChildren();
+    const footer = document.createElement('div');
+    footer.className = 'doctor-page-footer';
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'btn ghost';
+    more.addEventListener('click', () => loadPage(tab, true));
+    footer.append(status, more);
+    host.append(footer);
+    const page = { tab, rows: [], footer, more, status, offline: !navigator.onLine };
+    pages.set(tab, page);
+    return page;
+  }
+
+  function attachTraining(card, unit) {
+    if (unit.source === 'activity_v1') {
+      addActions(card, 'activity', [{ id: unit.id, day: unit.day, type: 'activity_event', label: unit.label }]);
+      return;
+    }
+    if (unit.source !== 'activity_v2') return;
+    card.dataset.actions = unit.source + ':' + unit.id;
+    const actions = document.createElement('footer');
+    actions.className = 'doctor-actions';
+    actions.append(appModules.doctorCorrections.button('In Training bearbeiten', async event => {
+      const page = pages.get('activity');
+      if (trainingLink || page?.request || !navigator.onLine || !card.isConnected) return;
+      const access = currentAccess();
+      const anchor = rememberCard(card, event.currentTarget);
+      const link = trainingLink = {};
+      const current = () => trainingLink === link && access() && detailsOpen() &&
+        __doctorActiveTab === 'activity' && pages.get('activity') === page;
+      const back = async changed => {
+        if (!current()) return;
+        trainingLink = null;
+        if (changed) void checkFreshness();
+        page.refresh = true;
+        await loadPage('activity', false, true);
+        if (!access() || !detailsOpen() || __doctorActiveTab !== 'activity') return;
+        const target = restoreCard(anchor);
+        if (changed) showCorrectionStatus(target, 'Training geändert. ' + reportNotice +
+          (page.error ? ' Liste noch nicht aktualisiert.' : ''));
+      };
+      try {
+        link.close = await appModules.hub.editDoctorTraining(unit, current, back);
+      } catch { link.close = null; }
+      if (!link.close && trainingLink === link) {
+        trainingLink = null;
+        if (access()) showCorrectionStatus(card, 'Training nicht verfügbar. Bitte prüfe offene Entwürfe und die Trainingshistorie.');
+      }
+    }));
+    card.append(actions);
+  }
+
+  function addActions(card, tab, targets) {
+    const editor = appModules.doctorCorrections;
+    if (!editor) return;
+    card.dataset.actions = targets.map(t => (t.type === 'activity_event' ? 'activity_v1:' : '') + t.id).join(' ');
+    const actions = document.createElement('footer');
+    actions.className = 'doctor-actions';
+    const start = (deleting, trigger) => {
+      const page = pages.get(tab);
+      if (!page || page.offline || !navigator.onLine || page.request || page.writing || !card.isConnected) return;
+      const access = currentAccess();
+      const valid = () => access() && detailsOpen() && pages.get(tab) === page && __doctorActiveTab === tab;
+      el('doctorCorrectionStatus')?.remove();
+      const anchor = rememberCard(card, trigger);
+      editor.open({ targets, deleting, valid, date: fmtDateDE(targets[0].day),
+        owner: getSupabaseState().lastUserId,
+        async finish(outcome) {
+          if (!valid()) return;
+          if (!outcome && navigator.onLine) return restoreCard(anchor);
+          // Changing the visible tab may cancel its list read, but must not
+          // cancel the authorised refresh of today's state after a write.
+          if (outcome) void checkFreshness();
+          const effects = outcome && refreshAffected(outcome, access).then(() => true, () => false);
+          page.refresh = true;
+          page.request = null;
+          await loadPage(tab, false, true);
+          if (!valid()) return;
+          const target = restoreCard(anchor);
+          if (!outcome) return;
+          const context = outcome.row.type === 'bp' ? ' (' + outcome.row.ctx + ')' : '';
+          let message = outcome.confirmed
+            ? (outcome.deleting ? 'Gelöscht' : 'Gespeichert') + context + '. ' + reportNotice
+            : ['missing', 'conflict'].includes(outcome.result?.status)
+              ? 'Eintrag inzwischen geändert oder gelöscht. Keine Änderung übernommen.'
+              : 'Ergebnis unklar. Bitte prüfe den aktuellen Stand. Keine automatische Wiederholung.';
+          if (page.error) message += ' Liste noch nicht aktualisiert.';
+          if (outcome.localFailed) message += ' Offlinebestand unvollständig.';
+          const status = showCorrectionStatus(target, message);
+          if (!await effects && access()) status.textContent += ' Folgedaten noch nicht bestätigt.';
+        }
+      });
+    };
+    if (targets[0].type !== 'activity_event') {
+      actions.append(editor.button('Bearbeiten', e => start(false, e.currentTarget)));
+    }
+    actions.append(editor.button('Löschen', e => start(true, e.currentTarget), 'ghost remove'));
+    for (const button of actions.children) {
+      button.setAttribute('aria-label', button.textContent + ' · ' + fmtDateDE(targets[0].day));
+    }
+    card.append(actions);
+  }
+
+  function rememberCard(card, trigger) {
+    const cards = [...hostFor(__doctorActiveTab).querySelectorAll('[data-actions]')];
+    const index = cards.indexOf(card);
+    return { tab: __doctorActiveTab, top: card.getBoundingClientRect().top,
+      ids: [card, cards[index + 1], cards[index - 1]].flatMap(c => c?.dataset.actions.split(' ') || []),
+      remove: trigger.classList.contains('remove') };
+  }
+
+  function restoreCard({ tab, top, ids, remove }) {
+    const host = hostFor(tab);
+    const cards = [...host.querySelectorAll('[data-actions]')];
+    const card = ids.map(id => cards.find(c => c.dataset.actions.split(' ').includes(id))).find(Boolean);
+    const action = card?.querySelector(remove ? '.doctor-actions .remove' : '.doctor-actions button');
+    const target = action || card?.querySelector('button') || el('doctorTabBpBtn').parentElement.querySelector('[aria-selected=true]');
+    const root = scrollRoot();
+    const visibleTop = el('doctorTabBpBtn').parentElement.getBoundingClientRect().bottom + 8;
+    if (card) {
+      const bounds = card.getBoundingClientRect();
+      const fits = bounds.height <= root.getBoundingClientRect().bottom - visibleTop;
+      root.scrollTop += bounds.top - (fits ? Math.max(top, visibleTop) : top);
+    }
+    target?.focus({ preventScroll: true });
+    if (target && card && (target.getBoundingClientRect().top < visibleTop ||
+        target.getBoundingClientRect().bottom > root.getBoundingClientRect().bottom)) {
+      target.scrollIntoView({ block: 'center' });
+    }
+    return card || host;
+  }
+
+  const reportNotice = 'Ein gespeicherter Arztbericht wird erst bei Neuerstellung aktualisiert.';
+  function showCorrectionStatus(target, message) {
+    el('doctorCorrectionStatus')?.remove();
+    const status = document.createElement('div');
+    status.id = 'doctorCorrectionStatus';
+    status.setAttribute('role', 'status');
+    if (target.dataset.actions) target.append(status);
+    else target.prepend(status);
+    status.textContent = message;
+    // Keep the reading position unless the feedback would be clipped.
+    const root = scrollRoot();
+    const clipped = status.getBoundingClientRect().bottom - root.getBoundingClientRect().bottom;
+    if (clipped > 0) root.scrollTop += clipped + 8;
+    return status;
+  }
+
+  async function refreshAffected({ row, confirmed, result, deleting, changes }, current) {
+    const today = getReportsModule().getViennaToday();
+    const api = getSupabaseApi();
+    const owner = getSupabaseState().lastUserId;
+    if (row.type === 'bp' && row.day === today) {
+      const applySnapshot = appModules.incidents.beginBpSnapshot(today);
+      const remaining = await api.loadBpFromView({ user_id: owner, from: today, to: today });
+      if (current()) applySnapshot(remaining);
+      return;
+    }
+    if (!confirmed) {
+      if (row.type === 'lab_event') await appModules.profile.refreshLab(current);
+      if (row.type === 'body') appModules.protein.invalidateWeight();
+      return;
+    }
+    const activity = row.type === 'activity_event' && row.day <= today && row.day >= shiftDay(today, -27);
+    if (!activity && !result.latest) return;
+    const weight = row.type === 'body' && (deleting || Object.hasOwn(changes, 'kg'));
+    const stage = row.type === 'lab_event' && (deleting || Object.hasOwn(changes, 'ckd_stage'));
+    if (row.type === 'lab_event') {
+      await appModules.profile.refreshLab(current);
+    }
+    if (current() && (weight || stage || activity)) {
+      await appModules.protein.refreshAfterCorrection(today, current);
+    }
+  }
+
+  function appendRows(page, rows, replace = false) {
+    const { tab, footer } = page;
+    const host = hostFor(tab);
+    if (tab === 'activity') {
+      if (!rows.length) {
+        if (replace) host.replaceChildren(footer);
         return;
       }
-      row.classList.add('is-loading');
-      btn.disabled = true;
-      try {
-        await setter({ id, ack: true });
-        toast('Trendpilot bestätigt.');
-        const from = global.document?.getElementById('from')?.value || '';
-        const to = global.document?.getElementById('to')?.value || '';
-        const trendpilotWrap = global.document?.getElementById('doctorTrendpilot');
-        if (trendpilotWrap) {
-          const entries = await loadTrendpilotEntries(from, to);
-          renderTrendpilotSection(trendpilotWrap, entries, fmtDateDE, { unavailable: false });
-        }
-      } catch (err) {
-        logDoctorError('trendpilot ack failed', err);
-        uiError?.('Trendpilot-Ack konnte nicht gesetzt werden.');
-      } finally {
-        row.classList.remove('is-loading');
-        btn.disabled = false;
-      }
-      return;
-    }
-
-    if (action !== 'delete') return;
-    const deleter = resolveTrendpilotDeleter();
-    if (typeof deleter !== 'function') {
-      toast('Trendpilot-Eintrag kann nicht gelöscht werden.');
-      return;
-    }
-    if (!confirm('Trendpilot-Eintrag wirklich l?schen?')) return;
-    row.classList.add('is-loading');
-    btn.disabled = true;
-    try {
-      await deleter({ id });
-      toast('Trendpilot-Eintrag gelöscht.');
-      const from = global.document?.getElementById('from')?.value || '';
-      const to = global.document?.getElementById('to')?.value || '';
-      const trendpilotWrap = global.document?.getElementById('doctorTrendpilot');
-      if (trendpilotWrap) {
-        const entries = await loadTrendpilotEntries(from, to);
-        renderTrendpilotSection(trendpilotWrap, entries, fmtDateDE, { unavailable: false });
-      }
-    } catch (err) {
-      logDoctorError('trendpilot delete failed', err);
-      uiError?.('Trendpilot-Eintrag konnte nicht gelöscht werden.');
-    } finally {
-      row.classList.remove('is-loading');
-      btn.disabled = false;
-    }
-  }
-
-/* ===== Doctor view ===== */
-
-const __t0 = performance.now();
-
-// SUBMODULE: renderDoctor @extract-candidate - orchestrates gated render flow, fetches days, manages scroll state
-async function renderDoctor(triggerReason = 'manual'){
-  if (!isStageReady()) return;
-  const host = $("#doctorView");
-  if (!host) return;
-  const panels = getDoctorTabPanels();
-  const placeholderHtml = (text) => `<div class="small u-doctor-placeholder">${text}</div>`;
-  const fillAllPanels = (html) => {
-    Object.values(panels).forEach((panel) => {
-      if (panel) panel.innerHTML = html;
-    });
-  };
-
-  const scroller = document.getElementById('doctorDailyWrap') || host.parentElement || host;
-  if (!scroller.dataset.scrollWatcher) {
-    scroller.addEventListener('scroll', () => {
-      const h = scroller.scrollHeight || 1;
-      __doctorScrollSnapshot.top = scroller.scrollTop;
-      __doctorScrollSnapshot.ratio = h ? Math.min(1, scroller.scrollTop / h) : 0;
-    }, { passive: true });
-    scroller.dataset.scrollWatcher = "1";
-  }
-
-  const online = global?.navigator?.onLine !== false;
-  let loggedIn = false;
-  try {
-    loggedIn = await isLoggedIn();
-  } catch (_) {
-    loggedIn = false;
-  }
-  if (!loggedIn && online){
-    resetDoctorState({ clearDom: true, status: 'idle' });
-    fillAllPanels(placeholderHtml('Bitte anmelden, um die Arzt-Ansicht zu sehen.'));
-    if (scroller) scroller.scrollTop = 0;
-    __doctorScrollSnapshot = { top: 0, ratio: 0 };
-    return;
-  }
-  // Nur sperren, wenn die Arzt-Ansicht wirklich aktiv angezeigt wird
-  const doctorSection = document.getElementById('doctor');
-  const isActive = !!doctorSection && doctorSection.classList.contains('active');
-  if (!isDoctorUnlockedSafe()){
-    lockActivityConsumer();
-    if (isActive){
-      fillAllPanels(placeholderHtml('Bitte Arzt-Ansicht kurz entsperren.'));
-      try {
-        await requestDoctorUnlock();
-      } catch(err) {
-        logDoctorError('Failed to requireDoctorUnlock', err);
-      }
-      if (!isDoctorUnlockedSafe()) return;
+      const fragment = document.createDocumentFragment();
+      appModules.doctor.activityConsumerView.render(fragment, {
+        unlocked: isDoctorUnlockedSafe(), opened: detailsOpen(), status: 'ready', snapshot: { units: rows }
+      }, { attachActions: attachTraining });
+      if (replace) host.replaceChildren(fragment, footer);
+      else footer.before(fragment);
+    } else if (tab === 'trend') {
+      if (page.offline) return;
+      const top = host.querySelector('.doctor-accordion-body')?.scrollTop || 0;
+      const opened = host.querySelector('details')?.open;
+      renderTrendpilotSection(host, page.rows, fmtDateDE);
+      const details = host.querySelector('details');
+      if (opened != null) details.open = opened;
+      if (!page.done) details.querySelector('summary span').textContent = page.rows.length + '+';
+      const body = details.querySelector('.doctor-accordion-body');
+      body.append(footer);
+      body.scrollTop = top;
     } else {
-      return;
+      const render = { bp: renderDoctorDay, body: renderDoctorBodyDay, lab: renderDoctorLabDay }[tab];
+      const html = rows.map(render).join('');
+      if (replace) host.replaceChildren(footer);
+      footer.insertAdjacentHTML('beforebegin', html);
+      if (!page.offline) {
+        for (const card of host.querySelectorAll('.doctor-day:not([data-actions])')) {
+          const day = card.dataset.date;
+          if (tab !== 'bp') {
+            addActions(card, tab, [{ id: card.dataset.id, day, type: card.dataset.type,
+              label: tab === 'body' ? 'Körperwerte' : 'Laborwerte' }]);
+            continue;
+          }
+          const row = rows.find(item => item.date === day);
+          const targets = [
+            { id: row.ids.M, day, type: 'bp', ctx: 'Morgen', label: 'Blutdruck morgens' },
+            { id: row.ids.A, day, type: 'bp', ctx: 'Abend', label: 'Blutdruck abends' },
+            { id: row.ids.note, day, type: 'note', label: 'Tagesnotiz' }
+          ].filter(target => target.id);
+          if (targets.length) addActions(card, tab, targets);
+        }
+      }
     }
   }
 
-  const prevScrollTop = (__doctorScrollSnapshot?.top ?? scroller.scrollTop ?? 0) || 0;
-  const prevScrollRatio = (__doctorScrollSnapshot?.ratio ?? 0) || 0;
-  bindReportFirstControls();
-  await renderPrimaryDoctorReport();
-
-  const details = document.getElementById('doctorDailyWrap');
-  if (!details || details.hidden) {
-    invalidateLiveDetails();
-    return;
+  // Re-read the already visited pages as a unit. Retain the old cards until
+  // the complete replacement is ready, including on failure or tab change.
+  async function readPages(page, options) {
+    const { tab, current } = options;
+    if (page.offline) return localPage(tab);
+    const api = getSupabaseApi();
+    const read = tab === 'activity' ? activityPage
+      : tab === 'trend' ? api.loadDoctorHints : api.loadDoctorDays;
+    const rows = [];
+    let before = page.refresh ? null : page.before;
+    const depth = page.refresh ? page.depth || 1 : 1;
+    let count = 0;
+    do {
+      const result = await read({ ...options, before });
+      if (!current()) throw new Error('Closed');
+      rows.push(...result.rows);
+      before = result.before;
+      count++;
+    } while (before && count < depth);
+    return { rows, before, count };
   }
 
-  fillAllPanels('');
-
-  // Anzeige-Helper
-  const dash = v => (v === null || v === undefined || v === "" ? "-" : String(v));
-  const fromInput = $("#from");
-  const toInput = $("#to");
-  const from = fromInput?.value || '';
-  const to = toInput?.value || '';
-  const liveRangeValidation = validateLiveRange(from, to);
-  if (!liveRangeValidation.valid){
-    liveRangeState.version += 1;
-    liveRangeState.from = from;
-    liveRangeState.to = to;
-    liveRangeState.status = 'error';
-    const message = getLiveRangeErrorMessage(liveRangeValidation);
-    setLiveRangeStatus(message, 'error');
-    fillAllPanels(placeholderHtml(message));
-    if (scroller) scroller.scrollTop = 0;
-    __doctorScrollSnapshot = { top: 0, ratio: 0 };
-    return;
+  async function loadPage(tab, more = false, afterCorrection = false) {
+    if (!detailsOpen() || (tab !== 'trend' && tab !== __doctorActiveTab)) return;
+    let page = pages.get(tab);
+    if (page && page.offline !== !navigator.onLine) page = null;
+    if (!page) page = makePage(tab);
+    if (page.offline && page.done && more && !page.refresh) {
+      page.status.textContent = 'Noch offline. Bitte Verbindung prüfen.';
+      return;
+    }
+    if (trainingLink || page.request || page.writing || (page.tab !== 'trend' && appModules.doctorCorrections?.active)) return;
+    if (!page.refresh && (page.done || (!more && page.rows.length && !page.error))) return;
+    const access = currentAccess();
+    const request = { afterCorrection };
+    page.request = request;
+    page.error = false;
+    const current = () => access() && pages.get(tab) === page && page.request === request && detailsOpen();
+    const options = { tab, userId: getSupabaseState().lastUserId, current };
+    showFooter(page);
+    let timer;
+    try {
+      const task = readPages(page, options);
+      const result = await Promise.race([task, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Timeout')), 20000);
+      })]);
+      if (!current()) return;
+      const done = !result.before;
+      const rows = page.refresh ? result.rows : page.rows.concat(result.rows);
+      if (!page.refresh || done !== page.done || JSON.stringify(rows) !== JSON.stringify(page.rows)) {
+        appendRows({ ...page, done, rows }, result.rows, page.refresh);
+      }
+      page.depth = (page.refresh ? 0 : page.depth || 0) + (result.count || 1);
+      page.refresh = false;
+      page.rows = rows;
+      page.done = done;
+      page.before = result.before;
+    } catch (_) {
+      if (current()) page.error = true;
+    } finally {
+      clearTimeout(timer);
+      if (current()) {
+        page.request = null;
+        showFooter(page);
+      }
+    }
   }
-  const liveRangeRequest = beginLiveRangeRender(from, to);
-  const isDayInRange = (day) => {
-    if (!day) return false;
-    if (from && day < from) return false;
-    if (to && day > to) return false;
-    return true;
-  };
+
+  async function onHintAction(event) {
+    const button = event.target.closest('[data-trendpilot-action]');
+    const page = pages.get('trend');
+    if (!button || !page || page.refresh || page.request || page.writing || !detailsOpen() || !navigator.onLine) return;
+    const id = button.closest('[data-trendpilot-id]')?.dataset.trendpilotId;
+    const row = page.rows.find(entry => entry.id === id);
+    if (!row) return;
+    const action = button.dataset.trendpilotAction;
+    const remove = action === 'delete';
+    if (remove ? !confirm('Diesen Trendpilot-Hinweis wirklich löschen?') : action !== 'ack' || row.ack) return;
+    const access = currentAccess();
+    const current = () => access() && pages.get('trend') === page;
+    if (!current()) return;
+    page.writing = true;
+    button.disabled = true;
+    const api = getSupabaseApi();
+    const body = button.closest('.doctor-accordion-body');
+    const top = body.scrollTop;
+    try {
+      if (remove) await api.deleteTrendpilotEvent({ id });
+      else await api.setTrendpilotAck({ id, ack: true });
+    } catch (_) {
+      // A lost response is ambiguous. Read back before offering another action.
+    }
+    if (!current()) return;
+    try {
+      if (remove) void checkFreshness();
+      const result = await api.loadDoctorHints({
+        userId: getSupabaseState().lastUserId, current,
+        days: new Set(page.rows.map(entry => entry.window_from)).size
+      });
+      if (!current()) return;
+      const after = result.rows.find(entry => entry.id === id);
+      page.rows = result.rows;
+      page.before = result.before;
+      page.done = !result.before;
+      page.error = false;
+      appendRows(page, page.rows);
+      showFooter(page);
+      hostFor('trend').querySelector('.doctor-accordion-body').scrollTop = top;
+      if (remove ? after || (result.before && row.window_from < result.before) : !after?.ack) {
+        page.status.textContent = 'Änderung nicht bestätigt. Bitte prüfen.';
+      } else {
+        toast(remove ? 'Hinweis gelöscht.' : 'Trendpilot bestätigt.');
+      }
+    } catch (_) {
+      if (!current()) return;
+      const retry = makePage('trend');
+      retry.error = true;
+      showFooter(retry);
+      retry.status.textContent = 'Änderung unklar. Hinweise neu laden.';
+    } finally {
+      page.writing = false;
+    }
+  }
+
+  function onDetailScroll() {
+    const root = scrollRoot();
+    const page = pages.get(__doctorActiveTab);
+    if (!detailsOpen() || !page || page.error || page.offline || !page.rows.length) return;
+    if (root.scrollHeight - root.clientHeight - root.scrollTop < 120) loadPage(page.tab, true);
+  }
+
+  async function renderDoctor(reason = 'manual') {
+    if (!isStageReady() || !doctorVisible() || !isDoctorUnlockedSafe()) return;
+    await renderPrimaryDoctorReport();
+    if (!detailsOpen()) return;
+    if (trainingLink || appModules.doctorCorrections?.active) return;
+    if (reason !== 'panel-open') {
+      for (const page of pages.values()) {
+        // The post-write read owns focus and feedback. A simultaneous generic
+        // refresh (including Activity's Protein refresh) can share that read.
+        if (page.writing || page.request?.afterCorrection) continue;
+        page.request = null;
+        page.refresh = true;
+      }
+    }
+    loadPage(__doctorActiveTab);
+    loadPage('trend');
+  }
+
+  const dash = value => value == null || value === '' ? '–' : String(value);
+  const isDayInRange = day => !!day && day <= getReportsModule().getViennaToday();
+
+
   const normalizeLocalCtx = (value) => {
     const raw = String(value || '').trim().toLowerCase();
     if (!raw) return null;
@@ -1058,7 +1106,7 @@ async function renderDoctor(triggerReason = 'manual'){
           if (entry.sys != null) block.sys = entry.sys;
           if (entry.dia != null) block.dia = entry.dia;
           if (entry.pulse != null) block.pulse = entry.pulse;
-          if (entry.map != null) block.map = entry.map;
+          block.map = block.sys != null && block.dia != null ? calcMAP(block.sys, block.dia) : null;
         }
       }
       if (
@@ -1124,115 +1172,6 @@ async function renderDoctor(triggerReason = 'manual'){
     rows.sort((a, b) => (b.day || '').localeCompare(a.day || ''));
     return rows;
   };
-  logDoctorRefreshStart(triggerReason, from, to);
-  let doctorRefreshLogClosed = false;
-  const closeDoctorRefreshLog = (status = 'done', detail, severity) => {
-    if (doctorRefreshLogClosed) return;
-    doctorRefreshLogClosed = true;
-    logDoctorRefreshEnd(triggerReason, from, to, status, detail, severity);
-  };
-  const stopIfLiveRangeStale = () => {
-    if (isLiveRangeRequestCurrent(liveRangeRequest)) return false;
-    closeDoctorRefreshLog('stale', 'durch neueren Zeitraum ersetzt');
-    return true;
-  };
-
-  const useLocalFallback = !online || !loggedIn;
-
-  //  Server lesen  Tagesobjekte
-  let daysArr = [];
-  let labRows = [];
-  let labLoadError = null;
-  let activityLoadError = null;
-  if (!useLocalFallback) {
-    try{
-      daysArr = await fetchDailyOverview(from, to);
-      if (stopIfLiveRangeStale()) return;
-    }catch(err){
-      if (stopIfLiveRangeStale()) return;
-      logDoctorError('fetchDailyOverview failed', err);
-      const message =
-        `Einzelwerte ${fmtDateDE(from)} bis ${fmtDateDE(to)} konnten nicht geladen werden.`;
-      liveRangeState.status = 'error';
-      setLiveRangeStatus(message, 'error');
-      fillAllPanels(placeholderHtml(message));
-      if (scroller) scroller.scrollTop = 0;
-      __doctorScrollSnapshot = { top: 0, ratio: 0 };
-      closeDoctorRefreshLog('error', err?.message || err, 'error');
-      return;
-    }
-
-    daysArr = daysArr.filter((entry) => isDayInRange(entry?.date));
-    daysArr.sort((a,b)=> b.date.localeCompare(a.date));
-    try {
-      labRows = await loadLabEventsSafe(from, to);
-      if (stopIfLiveRangeStale()) return;
-      if (Array.isArray(labRows)) {
-        labRows = labRows.filter((entry) => isDayInRange(entry?.day));
-        labRows.sort((a, b) => (b.day || '').localeCompare(a.day || ''));
-      } else {
-        labRows = [];
-      }
-    } catch (err) {
-      if (stopIfLiveRangeStale()) return;
-      labLoadError = err;
-      logDoctorError('lab events fetch failed', err);
-    }
-
-    try {
-      const controller = ensureActivityConsumer(panels.activity);
-      controller.close();
-      controller.unlock();
-      await controller.setRange({ from, to });
-      const activityState = await controller.open();
-      if (stopIfLiveRangeStale()) return;
-      if (activityState.status === 'error') {
-        activityLoadError = new Error('activity consumer request failed');
-      }
-    } catch (err) {
-      if (stopIfLiveRangeStale()) return;
-      activityLoadError = err;
-      if (panels.activity) {
-        panels.activity.innerHTML = placeholderHtml('Training konnte nicht geladen werden.');
-      }
-      logDoctorError('activity consumer failed', err);
-    }
-  } else {
-    closeActivityConsumer();
-    try {
-      const local = typeof getAllEntries === 'function' ? await getAllEntries() : [];
-      if (stopIfLiveRangeStale()) return;
-      const filtered = Array.isArray(local) ? local.filter((entry) => isDayInRange(entry?.date)) : [];
-      daysArr = buildDailyFromLocalEntries(filtered);
-      labRows = buildLabRowsFromLocalEntries(filtered);
-      if (panels.activity) {
-        panels.activity.innerHTML = placeholderHtml('Training ist offline nicht verfügbar.');
-      }
-    } catch (err) {
-      if (stopIfLiveRangeStale()) return;
-      logDoctorError('local fallback failed', err);
-    }
-  }
-
-  const trendpilotWrap = document.getElementById('doctorTrendpilot');
-  if (trendpilotWrap) {
-    let trendpilotEntries = [];
-    let trendpilotUnavailable = false;
-    try {
-      trendpilotEntries = await loadTrendpilotEntries(from, to);
-      if (stopIfLiveRangeStale()) return;
-    } catch (err) {
-      if (stopIfLiveRangeStale()) return;
-      trendpilotUnavailable = true;
-      logDoctorError('trendpilot fetch failed', err);
-    }
-    renderTrendpilotSection(trendpilotWrap, trendpilotEntries, fmtDateDE, { unavailable: trendpilotUnavailable });
-    if (!trendpilotWrap.dataset.tpBound) {
-      trendpilotWrap.addEventListener('click', onTrendpilotAction);
-      trendpilotWrap.dataset.tpBound = '1';
-    }
-  }
-
   const formatNotesHtml = (notes) => {
     const raw = (notes || '').trim();
     if (!raw) return '-';
@@ -1242,17 +1181,18 @@ async function renderDoctor(triggerReason = 'manual'){
     }
     return escaped.replace(/\r?\n/g, '<br>');
   };
-  const formatInlineNote = (note) => {
-    const raw = (note || '').trim();
-    if (!raw) return '-';
-    const escaped = escapeAttr(raw);
-    if (typeof nl2br === 'function') {
-      return nl2br(escaped);
-    }
-    return escaped.replace(/\r?\n/g, '<br>');
-  };
-
   // SUBMODULE: renderDoctorDay @internal - templates per-day HTML card for doctor view
+  const metric = value => value == null ? '–' : fmtNum(value);
+  // Keep the usual precision as a minimum. Mark unusually long fractions
+  // as rounded. The editor always loads the full original from the source.
+  const measurement = (value, min = 1) => {
+    if (value == null || value === '') return '–';
+    const number = Number(value);
+    if (!Number.isFinite(number)) return '–';
+    const rounded = number.toFixed(3);
+    const digits = Math.max(min, rounded.split('.')[1]?.replace(/0+$/, '').length || 0);
+    return (Number(rounded) === number ? '' : '≈') + number.toFixed(digits).replace('.', ',');
+  };
   const calcPulsePressure = (sys, dia) => {
     if (sys == null || dia == null) return null;
     const s = Number(sys);
@@ -1262,49 +1202,47 @@ async function renderDoctor(triggerReason = 'manual'){
   };
 
   const renderDoctorDay = (day) => {
-    const safeNotes = formatNotesHtml(day.notes);
+
     const morningPp = calcPulsePressure(day.morning.sys, day.morning.dia);
     const eveningPp = calcPulsePressure(day.evening.sys, day.evening.dia);
     return `
-<section class="doctor-day" data-date="${escapeAttr(day.date)}">
+<section class="doctor-day doctor-bp-day" data-date="${escapeAttr(day.date)}">
   <div class="col-date">
     <div class="date-top">
       <span class="date-label">${fmtDateDE(day.date)}</span>
       <span class="date-cloud" title="In Cloud gespeichert?">${day.hasCloud ? "&#9729;&#65039;" : ""}</span>
     </div>
-    <div class="date-actions">
-      <button class="btn ghost" data-del-bp="${escapeAttr(day.date)}">Löschen</button>
-    </div>
   </div>
 
-  <div class="col-measure">
+  ${day.morning.sys == null && day.evening.sys == null ? '' : `<div class="col-measure">
     <div class="measure-head">
       <div></div>
       <div>Sys</div><div>Dia</div><div>Puls</div><div>MAP</div><div>PP</div>
     </div>
     <div class="measure-grid">
-      <div class="measure-row">
+      <div class="measure-row" data-type="bp" data-ctx="M" data-id="${escapeAttr(day.ids?.M || '')}">
         <div class="label">morgens</div>
         <div class="num ${ (day.morning.sys!=null && day.morning.sys>130) ? 'alert' : '' }">${escapeAttr(dash(day.morning.sys))}</div>
         <div class="num ${ (day.morning.dia!=null && day.morning.dia>90)  ? 'alert' : '' }">${escapeAttr(dash(day.morning.dia))}</div>
         <div class="num">${escapeAttr(dash(day.morning.pulse))}</div>
-        <div class="num ${ (day.morning.map!=null && day.morning.map>100) ? 'alert' : '' }">${escapeAttr(dash(fmtNum(day.morning.map)))}</div>
-        <div class="num">${escapeAttr(dash(fmtNum(morningPp)))}</div>
+        <div class="num ${ (day.morning.map!=null && day.morning.map>100) ? 'alert' : '' }">${escapeAttr(metric(day.morning.map))}</div>
+        <div class="num">${escapeAttr(metric(morningPp))}</div>
       </div>
-      <div class="measure-row">
+      <div class="measure-row" data-type="bp" data-ctx="A" data-id="${escapeAttr(day.ids?.A || '')}">
         <div class="label">abends</div>
         <div class="num ${ (day.evening.sys!=null && day.evening.sys>130) ? 'alert' : '' }">${escapeAttr(dash(day.evening.sys))}</div>
         <div class="num ${ (day.evening.dia!=null && day.evening.dia>90)  ? 'alert' : '' }">${escapeAttr(dash(day.evening.dia))}</div>
         <div class="num">${escapeAttr(dash(day.evening.pulse))}</div>
-        <div class="num ${ (day.evening.map!=null && day.evening.map>100) ? 'alert' : '' }">${escapeAttr(dash(fmtNum(day.evening.map)))}</div>
-        <div class="num">${escapeAttr(dash(fmtNum(eveningPp)))}</div>
+        <div class="num ${ (day.evening.map!=null && day.evening.map>100) ? 'alert' : '' }">${escapeAttr(metric(day.evening.map))}</div>
+        <div class="num">${escapeAttr(metric(eveningPp))}</div>
       </div>
     </div>
-  </div>
+  </div>`}
 
-  <div class="col-special">
-    <div class="notes">${safeNotes}</div>
-  </div>
+  ${day.notes || day.dayNote ? `<div class="col-special">
+    ${day.notes ? `<div class="notes">${formatNotesHtml(day.notes)}</div>` : ''}
+    ${day.dayNote ? `<div class="notes" data-note-id="${escapeAttr(day.ids.note)}">${formatNotesHtml(day.dayNote)}</div>` : ''}
+  </div>` : ''}
 </section>
 `;
   };
@@ -1317,14 +1255,11 @@ async function renderDoctor(triggerReason = 'manual'){
       day.muscle_pct != null;
     if (!hasBody) return '';
     return `
-<section class="doctor-day doctor-body-day" data-date="${escapeAttr(day.date)}">
+<section class="doctor-day doctor-body-day" data-id="${escapeAttr(day.ids?.body || '')}" data-type="body" data-date="${escapeAttr(day.date)}">
   <div class="col-date">
     <div class="date-top">
       <span class="date-label">${fmtDateDE(day.date)}</span>
       <span class="date-cloud" title="In Cloud gespeichert?">${day.hasCloud ? "&#9729;&#65039;" : ""}</span>
-    </div>
-    <div class="date-actions">
-      <button class="btn ghost" data-del-body="${escapeAttr(day.date)}">Löschen</button>
     </div>
   </div>
   <div class="col-measure doctor-body-metrics">
@@ -1336,10 +1271,10 @@ async function renderDoctor(triggerReason = 'manual'){
     </div>
     <div class="measure-grid">
       <div class="measure-row">
-        <div class="num">${escapeAttr(dash(fmtNum(day.weight)))}</div>
-        <div class="num">${escapeAttr(dash(fmtNum(day.waist_cm)))}</div>
-        <div class="num">${escapeAttr(dash(fmtNum(day.fat_pct)))}</div>
-        <div class="num">${escapeAttr(dash(fmtNum(day.muscle_pct)))}</div>
+        <div class="num">${measurement(day.weight)}</div>
+        <div class="num">${measurement(day.waist_cm)}</div>
+        <div class="num">${measurement(day.fat_pct)}</div>
+        <div class="num">${measurement(day.muscle_pct)}</div>
       </div>
     </div>
   </div>
@@ -1347,12 +1282,7 @@ async function renderDoctor(triggerReason = 'manual'){
   };
 
   const renderDoctorLabDay = (entry) => {
-    const formatLabValue = (value, decimals = 1) => {
-      if (value === null || value === undefined || value === '') return '-';
-      const num = Number(value);
-      if (!Number.isFinite(num)) return dash(value);
-      return fmtNum(num, decimals);
-    };
+    const formatLabValue = measurement;
     const createLabGroup = (columns) => {
       const head = columns.map((col) => `<div>${escapeAttr(col.label)}</div>`).join('');
       const values = columns
@@ -1377,19 +1307,16 @@ async function renderDoctor(triggerReason = 'manual'){
         : commentRaw;
     const stageValue = entry.ckd_stage || '-';
     return `
-<section class="doctor-day doctor-lab-day" data-date="${escapeAttr(entry.day || '')}">
+<section class="doctor-day doctor-lab-day" data-type="lab_event" data-id="${escapeAttr(entry.id || '')}" data-date="${escapeAttr(entry.day || '')}">
   <div class="col-date">
     <div class="date-top">
       <span class="date-label">${fmtDateDE(entry.day)}</span>
-      <span class="date-cloud" title="In Cloud gespeichert?">&#9729;&#65039;</span>
-    </div>
-    <div class="date-actions">
-      <button class="btn ghost" data-del-lab="${escapeAttr(entry.day || '')}">Löschen</button>
+      <span class="date-cloud" title="In Cloud gespeichert?">${entry.id ? "&#9729;&#65039;" : ""}</span>
     </div>
   </div>
   <div class="col-measure doctor-lab-metrics">
     ${createLabGroup([
-      { label: 'eGFR (ml/min)', value: formatLabValue(entry.egfr, 0) },
+      { label: 'eGFR (ml/min/1,73 m²)', value: formatLabValue(entry.egfr, 0) },
       { label: 'Kreatinin (mg/dl)', value: formatLabValue(entry.creatinine, 2) },
       { label: 'Kalium (mmol/l)', value: formatLabValue(entry.potassium, 2) }
     ])}
@@ -1408,92 +1335,6 @@ async function renderDoctor(triggerReason = 'manual'){
 </section>`;
   };
 
-  const bindDomainDeleteButtons = (panel, attrName, type, label) => {
-    if (!panel) return;
-    panel.querySelectorAll(`[${attrName}]`).forEach((btn) => {
-      if (btn.dataset.boundDelete === '1') return;
-      btn.dataset.boundDelete = '1';
-      btn.addEventListener('click', async () => {
-        const date = btn.getAttribute(attrName);
-        if (!date) return;
-        if (!confirm(`Alle ${label}-Einträge für ${date} löschen?`)) return;
-
-        btn.disabled = true;
-        const old = btn.textContent;
-        btn.textContent = 'Lösche...';
-        try {
-          const result = await deleteRemoteByType(date, type);
-          if (!result?.ok) {
-            alert(`Server-Löschung fehlgeschlagen (${result?.status || "?"}).`);
-            return;
-          }
-          await requestUiRefresh({ reason: `doctor:delete:${type}` });
-        } catch (err) {
-          logDoctorError(`deleteRemoteByType failed (${type})`, err);
-          alert('Server-Löschung fehlgeschlagen (Fehler siehe Konsole).');
-        } finally {
-          btn.disabled = false;
-          btn.textContent = old;
-        }
-      });
-    });
-  };
-
-    // Rendern / Leerzustand
-  if (!daysArr.length){
-    if (panels.bp) panels.bp.innerHTML = placeholderHtml('Keine Einträge im Zeitraum.');
-    if (panels.body) panels.body.innerHTML = placeholderHtml('Keine Körperdaten im Zeitraum.');
-    if (scroller) scroller.scrollTop = 0;
-    __doctorScrollSnapshot = { top: 0, ratio: 0 };
-  } else {
-    if (panels.bp) panels.bp.innerHTML = daysArr.map(renderDoctorDay).join("");
-    if (panels.body) {
-      const bodyHtml = daysArr.map(renderDoctorBodyDay).filter(Boolean).join('');
-      panels.body.innerHTML = bodyHtml || placeholderHtml('Keine Körperdaten im Zeitraum.');
-    }
-
-    const restoreScroll = () => {
-      const targetEl = scroller || host;
-      const height = targetEl.scrollHeight || 1;
-      const maxScroll = Math.max(0, height - targetEl.clientHeight);
-      const fromTop = Math.max(0, Math.min(prevScrollTop, maxScroll));
-      const fromRatio = Math.max(0, Math.min(Math.round(prevScrollRatio * height), maxScroll));
-      const target = prevScrollTop ? fromTop : fromRatio;
-      targetEl.scrollTop = target;
-      const h = targetEl.scrollHeight || 1;
-      __doctorScrollSnapshot.top = targetEl.scrollTop;
-      __doctorScrollSnapshot.ratio = h ? Math.min(1, targetEl.scrollTop / h) : 0;
-    };
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(restoreScroll);
-    } else {
-      setTimeout(restoreScroll, 0);
-    }
-
-    bindDomainDeleteButtons(panels.bp, 'data-del-bp', 'bp', 'Blutdruck');
-    bindDomainDeleteButtons(panels.body, 'data-del-body', 'body', 'Körper');
-  }
-
-  if (panels.lab) {
-    if (labLoadError) {
-      panels.lab.innerHTML = placeholderHtml('Labordaten konnten nicht geladen werden.');
-    } else if (labRows.length) {
-      panels.lab.innerHTML = labRows.map(renderDoctorLabDay).join('');
-      bindDomainDeleteButtons(panels.lab, 'data-del-lab', 'lab_event', 'Labor');
-    } else {
-      panels.lab.innerHTML = placeholderHtml('Keine Laborwerte im Zeitraum.');
-    }
-  }
-
-  if (stopIfLiveRangeStale()) return;
-  finishLiveRangeRequest(liveRangeRequest, {
-    partial: Boolean(labLoadError || activityLoadError)
-  });
-  closeDoctorRefreshLog();
-}
-
-
-// --- Arzt-Export ---
 const HEALTH_EXPORT_SCHEMA_VERSION = 'midas.health-export.v2';
 const HEALTH_EXPORT_DOMAINS = [
   'blood_pressure',
@@ -1674,20 +1515,8 @@ const buildHealthExportV2 = ({
 };
 
 // SUBMODULE: exportDoctorJson @internal - creates one complete, versioned health export
-async function exportDoctorJson(){
-  if (!isStageReady()) return false;
-  if (!isDoctorUnlockedSafe()) {
-    setAuthPendingAfterUnlock('export');
-    const ok = await requestDoctorUnlock();
-    if (!ok) return false;
-    setAuthPendingAfterUnlock(null);
-  }
-
-  const range = getActiveConsumerRange();
-  if (!range) {
-    toast('Für den Export ist kein gültiger Zeitraum verfügbar.');
-    return false;
-  }
+async function downloadExport(range) {
+  const current = currentAccess();
   if (global.navigator?.onLine === false) {
     if (typeof global.uiError === 'function') {
       global.uiError('Export nicht möglich: MIDAS ist offline.');
@@ -1741,10 +1570,12 @@ async function exportDoctorJson(){
       loadActivitySnapshot: activityAdapter.loadSnapshot
     });
     const payload = await exportLoader.load({ from: range.from, to: range.to });
+    if (!current() || userId !== getSupabaseState().lastUserId) return false;
     dl('gesundheitslog.json', JSON.stringify(payload, null, 2), 'application/json');
     return true;
   } catch (err) {
-    logDoctorError('health export v3 failed', err);
+    if (!current()) return false;
+    diag.add?.('[doctor] health export v3 failed');
     if (typeof global.uiError === 'function') {
       global.uiError('Export fehlgeschlagen. Es wurde keine Datei erstellt.');
     } else {
@@ -1752,21 +1583,12 @@ async function exportDoctorJson(){
     }
     return false;
   } finally {
-    if (exportButton) {
+    if (exportButton && current()) {
       exportButton.disabled = false;
       exportButton.textContent = previousLabel;
     }
   }
 }
-  const invalidatePrimaryReport = () => {
-    primaryReportState.lifecycle += 1;
-    primaryReportState.createVersion += 1;
-    primaryReportState.status = 'idle';
-    primaryReportState.result = null;
-    primaryReportState.promise = null;
-    primaryReportState.createInFlight = false;
-    setReportCreateBusy(false);
-  };
 
   const getRangeValidationMessage = (validation) => {
     const errors = validation?.errors || [];
@@ -1782,106 +1604,121 @@ async function exportDoctorJson(){
     return 'Bitte einen gültigen Zeitraum wählen.';
   };
 
-  async function renderPrimaryDoctorReport({ force = false } = {}) {
-    const doc = global.document;
-    const reportHost = doc?.getElementById('doctorPrimaryReport');
-    const titleEl = doc?.getElementById('doctorPrimaryReportTitle');
-    if (!reportHost) return null;
-    if (!force && primaryReportState.status === 'ready' && primaryReportState.result) {
-      return primaryReportState.result;
+  // Bind the reply to this exact rendering, including checks within one lifecycle.
+  async function checkFreshness() {
+    const state = primaryReportState;
+    const report = state.result?.report;
+    const notice = el('doctorPrimaryReport')?.querySelector('.range-document .state');
+    const access = currentAccess();
+    if (state.createInFlight && !state.promise) return;
+    if (!notice || !report || !access() || state.status !== 'ready') return;
+    const token = state.check = {};
+    const current = () => access() && state.check === token && notice.isConnected &&
+      state.result?.report === report && state.status === 'ready';
+    const format = getReportsModule().formatReportDateTime;
+    notice.className = 'state unknown';
+    notice.textContent = 'Datenstand wird geprüft …';
+    let result;
+    try {
+      if (format(report.payload.generated_at) !== '-') {
+        result = await getSupabaseApi().checkRangeReport({ owner: state.userId, current }, report);
+      }
+    } catch { /* No comparison without a confirmed response. */ }
+    if (!current()) return;
+    const when = format(result?.checked_at);
+    const same = when !== '-' && result?.state === 'same';
+    const changed = when !== '-' && result?.state === 'changed';
+    const replaced = result?.state === 'replaced';
+    const title = document.createElement('b');
+    title.textContent = same ? 'Keine Änderung festgestellt' : changed ? 'Daten seit der Erstellung geändert' :
+      replaced ? 'Gespeicherter Bericht inzwischen geändert' : 'Aktualität nicht geprüft';
+    notice.className = 'state ' + (same ? 'same' : changed || replaced ? 'changed' : 'unknown');
+    notice.replaceChildren(title);
+    if (same || changed) {
+      const detail = document.createElement('span');
+      detail.textContent = 'Verglichen am ' + when + ' Uhr (Wien)';
+      notice.append(detail);
     }
-    if (!force && primaryReportState.promise) return primaryReportState.promise;
+    if (replaced) {
+      state.status = 'replaced';
+      closeReportCreatePanel({ restoreFocus: false });
+      el('doctorNewRangeReportBtn').disabled = true;
+      el('doctorReportReload').hidden = false;
+    } else if (!same) {
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'btn ghost redo';
+      action.textContent = changed ? 'Neuer Bericht' : 'Erneut prüfen';
+      action.addEventListener('click', changed ? openReportCreatePanel : checkFreshness);
+      notice.append(action);
+    }
+  }
 
-    let requestLifecycle = primaryReportState.lifecycle;
-    const task = (async () => {
-      const userIdFetcher = resolveUserIdFetcher();
-      if (typeof userIdFetcher !== 'function') {
-        throw new Error('doctor report user resolver missing');
+  async function renderPrimaryDoctorReport({ force = false } = {}) {
+    const state = primaryReportState;
+    const host = el('doctorPrimaryReport');
+    const current = currentAccess();
+    if (!host || !current()) return null;
+    if (state.promise) return state.promise;
+    if (!force && state.status === 'ready') {
+      void checkFreshness();
+      return state.result;
+    }
+    if (!force && (state.pending || state.status === 'replaced')) return null;
+    state.status = 'loading';
+    state.result = null;
+    host.replaceChildren();
+    el('doctorNewRangeReportBtn').disabled = true;
+    el('doctorReportReload').hidden = true;
+    setPrimaryReportStatus('Bericht wird geladen …');
+    const task = Promise.resolve().then(async () => {
+      const userId = await resolveUserIdFetcher()();
+      if (!current() || !userId || userId !== getSupabaseState().lastUserId) throw Error();
+      state.userId = userId;
+      const reports = getReportsModule();
+      const result = await reports.loadLatestRangeReport({ scope: { owner: userId, current } });
+      if (!current()) return null;
+      const report = result.report;
+      const unreadable = result.status === 'invalid';
+      if (unreadable && !result.replacementKey) throw Error();
+      if (report) reports.renderPrimaryRangeReport(host, report);
+      const pending = state.pending;
+      let message = report ? '' : 'Noch kein Arztbericht vorhanden.';
+      if (pending) {
+        const match = report?.payload?.meta?.document?.request === pending.request &&
+          (!pending.saved || (pending.saved.id === report.id &&
+            pending.saved.generated === report.payload.generated_at));
+        if (match) toast('Arztbericht gespeichert.');
+        else message = pending.saved ? 'Bericht gespeichert. Inzwischen liegt ein anderer Stand vor.' :
+          pending.conflict ? 'Daten inzwischen geändert. Bitte prüfe den geladenen Stand.' :
+          'Speicherung nicht bestätigt. Bitte prüfe den geladenen Stand vor einem neuen Versuch.';
       }
-      const userId = await userIdFetcher();
-      if (!userId) throw new Error('doctor report user unavailable');
-      if (primaryReportState.lifecycle !== requestLifecycle) return null;
-      if (primaryReportState.userId && primaryReportState.userId !== userId) {
-        resetDoctorState({ clearDom: true });
-        requestLifecycle = primaryReportState.lifecycle;
+      state.pending = null;
+      if (unreadable) {
+        const warning = 'Der gespeicherte Bericht ist nicht lesbar. Du kannst ihn mit „Neuer Bericht“ ersetzen.';
+        message = pending ? message + ' ' + warning : warning;
       }
-      primaryReportState.userId = userId;
-      const activeLifecycle = primaryReportState.lifecycle;
-      primaryReportState.status = 'loading';
-      reportHost.innerHTML = '';
-      if (titleEl) titleEl.textContent = 'Aktueller Bericht';
-      setPrimaryReportStatus('Bericht wird geladen ...', 'loading');
-
-      const reportsModule = getReportsModule();
-      if (typeof reportsModule.loadLatestRangeReport !== 'function') {
-        throw new Error('latest range report loader missing');
-      }
-      const result = await reportsModule.loadLatestRangeReport();
-      if (
-        primaryReportState.lifecycle !== activeLifecycle
-        || primaryReportState.userId !== userId
-      ) {
-        return null;
-      }
-      primaryReportState.result = result;
-      primaryReportState.status = 'ready';
-
-      if (result.status === 'success' && result.report) {
-        initializeLiveRangeFromReport(result.report);
-        reportsModule.renderPrimaryRangeReport?.(reportHost, result.report);
-        const periodTo = result.report.period?.to || result.report.payload?.period?.to || '';
-        if (titleEl) {
-          titleEl.textContent = periodTo
-            ? `Bericht bis ${fmtDateDE(periodTo)}`
-            : 'Aktueller Bericht';
-        }
-        const flags = reportsModule.reportFlags?.(result.report) || [];
-        if (flags.length) {
-          setPrimaryReportStatus(
-            'Eingeschränkte Datengrundlage: Der Bericht enthält Hinweise zur Datenqualität.',
-            'partial'
-          );
-        } else {
-          setPrimaryReportStatus('', 'ready');
-        }
-        return result;
-      }
-
-      reportHost.innerHTML = '';
-      if (result.status === 'empty') {
-        setPrimaryReportStatus('Noch kein Arzt-Bericht vorhanden.', 'empty');
-      } else {
-        setPrimaryReportStatus(
-          'Vorhandene Berichte konnten nicht als gültiger Arzt-Bericht verwendet werden.',
-          'error'
-        );
-      }
+      state.result = result;
+      state.status = 'ready';
+      el('doctorNewRangeReportBtn').disabled = false;
+      setPrimaryReportStatus(message, unreadable || (message && pending) ? 'partial' : result.status === 'empty' ? 'empty' : 'ready');
+      void checkFreshness();
       return result;
-    })()
-      .catch((err) => {
-        if (primaryReportState.lifecycle === requestLifecycle) {
-          primaryReportState.status = 'error';
-          primaryReportState.result = null;
-          reportHost.innerHTML = '';
-          const offline = global.navigator?.onLine === false;
-          setPrimaryReportStatus(
-            offline
-              ? 'Berichte sind offline derzeit nicht erreichbar.'
-              : 'Berichte konnten nicht geladen werden.',
-            'error'
-          );
-          logDoctorError('primary report load failed', err);
-        }
-        return null;
-      })
-      .finally(() => {
-        if (primaryReportState.promise === task) {
-          primaryReportState.promise = null;
-        }
-      });
-    primaryReportState.promise = task;
+    }).catch(() => {
+      if (!current()) return null;
+      state.status = 'error';
+      const prefix = state.pending?.saved ? 'Bericht gespeichert. ' :
+        state.pending?.conflict ? 'Daten inzwischen geändert. ' : state.pending ? 'Speicherung unklar. ' : '';
+      setPrimaryReportStatus(prefix + 'Bericht konnte nicht geladen werden. Bitte erneut laden.', 'error');
+      el('doctorReportReload').hidden = false;
+      return null;
+    }).finally(() => {
+      if (state.promise === task) state.promise = null;
+    });
+    state.promise = task;
     return task;
   }
+
 
   const openReportCreatePanel = () => {
     const doc = global.document;
@@ -1892,23 +1729,21 @@ async function exportDoctorJson(){
     const errorEl = doc?.getElementById('doctorReportCreateError');
     if (!panel || !fromInput || !toInput) return;
     const today = reportsModule.getViennaToday?.() || '';
-    const latest = primaryReportState.result?.report || null;
-    const latestTo = latest?.period?.to || latest?.payload?.period?.to || '';
-    const fallbackFrom = doc?.getElementById('from')?.value || '';
-    const safeFallback = reportsModule.validateRangeReportInput?.({
-      from: fallbackFrom,
-      to: today,
-      today
-    })?.valid
-      ? fallbackFrom
-      : today;
-    fromInput.value = latestTo && latestTo <= today ? latestTo : safeFallback;
+    if (!currentAccess()() || primaryReportState.createInFlight || primaryReportState.status !== 'ready') return;
+    closePeriod(false);
+    const proposed = readPrimaryReportRange()?.to || fallbackPeriod().from;
+    fromInput.value = proposed;
     toInput.value = today;
     fromInput.max = today;
     toInput.max = today;
     if (errorEl) {
       errorEl.hidden = true;
       errorEl.textContent = '';
+    }
+    const validation = validateLiveRange(proposed, today);
+    if (!validation.valid && errorEl) {
+      errorEl.textContent = getLiveRangeErrorMessage(validation);
+      errorEl.hidden = false;
     }
     reportCreateOpener = doc.activeElement;
     panel.hidden = false;
@@ -1919,7 +1754,7 @@ async function exportDoctorJson(){
 
   async function submitRangeReport(event) {
     event.preventDefault();
-    if (primaryReportState.createInFlight) return;
+    if (primaryReportState.createInFlight || !currentAccess()() || el('doctorReportCreatePanel').hidden) return;
     const doc = global.document;
     const reportsModule = getReportsModule();
     const fromInput = doc?.getElementById('doctorReportFrom');
@@ -1939,73 +1774,52 @@ async function exportDoctorJson(){
       return;
     }
 
-    primaryReportState.createInFlight = true;
-    const createVersion = ++primaryReportState.createVersion;
-    const createLifecycle = primaryReportState.lifecycle;
-    const createUserId = primaryReportState.userId;
-    setReportCreateBusy(true);
-    if (errorEl) {
-      errorEl.hidden = true;
-      errorEl.textContent = '';
+    const state = primaryReportState;
+    if (state.status !== 'ready' || state.promise) return;
+    const current = currentAccess();
+    const before = state.result.report;
+    const pending = { request: global.crypto.randomUUID() };
+    state.check = null;
+    const notice = el('doctorPrimaryReport').querySelector('.state');
+    if (notice) {
+      notice.className = 'state unknown';
+      notice.textContent = 'Neuer Bericht wird erstellt …';
     }
+    state.createInFlight = true;
+    setReportCreateBusy(true);
+    errorEl.hidden = true;
     try {
-      if (typeof reportsModule.generateDoctorReport !== 'function') {
-        throw new Error('range report generator missing');
-      }
-      await reportsModule.generateDoctorReport({
-        from: validation.from,
-        to: validation.to,
-        today
-      }, {
-        toast,
-        logError: logDoctorError
+      const { report } = await reportsModule.generateDoctorReport({
+        from: validation.from, to: validation.to, today,
+        owner: state.userId, current, request_id: pending.request,
+        previous: before
+          ? { id: before.id, generated: before.payload.generated_at ?? null }
+          : state.result.replacementKey ?? null
       });
-      if (
-        primaryReportState.createVersion !== createVersion
-        || primaryReportState.lifecycle !== createLifecycle
-        || (createUserId && primaryReportState.userId !== createUserId)
-      ) {
-        return;
-      }
-      invalidatePrimaryReport();
-      closeReportCreatePanel();
+      pending.saved = { id: report.id, generated: report.payload.generated_at };
+    } catch (error) {
+      pending.conflict = error?.status === 409;
+    }
+    if (!current()) return;
+    state.pending = pending;
+    closeReportCreatePanel({ restoreFocus: false });
+    scrollRoot().scrollTop = 0;
+    try {
       await renderPrimaryDoctorReport({ force: true });
-    } catch (err) {
-      if (
-        primaryReportState.createVersion !== createVersion
-        || primaryReportState.lifecycle !== createLifecycle
-        || (createUserId && primaryReportState.userId !== createUserId)
-      ) {
-        return;
-      }
-      logDoctorError('range report create failed', err);
-      if (errorEl) {
-        errorEl.textContent = err?.validation
-          ? getRangeValidationMessage(err.validation)
-          : 'Arzt-Bericht konnte nicht erstellt werden.';
-        errorEl.hidden = false;
-      }
     } finally {
-      if (primaryReportState.createVersion === createVersion) {
-        primaryReportState.createInFlight = false;
+      if (current()) {
+        state.createInFlight = false;
         setReportCreateBusy(false);
       }
     }
   }
 
+
   const bindReportFirstControls = () => {
     const doc = global.document;
     if (!doc || doc.__doctorReportFirstBound) return;
-    const reportsModule = global.AppModules?.reports || {};
-    const today = reportsModule.getViennaToday?.() || '';
-    const onLiveRangeChange = () => {
-      queueLiveRangeRefresh();
-    };
-    ['from', 'to'].forEach((id) => {
-      const input = doc.getElementById(id);
-      if (!input) return;
-      if (today) input.max = today;
-      input.addEventListener('change', onLiveRangeChange);
+    el('doctorReportReload')?.addEventListener('click', () => {
+      if (!primaryReportState.createInFlight) void renderPrimaryDoctorReport({ force: true });
     });
     doc.getElementById('doctorNewRangeReportBtn')?.addEventListener(
       'click',
@@ -2031,86 +1845,58 @@ async function exportDoctorJson(){
         closeReportCreatePanel();
       }
     );
-    doc.getElementById('doctorDetailsBtn')?.addEventListener('click', async (event) => {
-      const details = doc.getElementById('doctorDailyWrap');
-      if (!details) return;
-      const opening = details.hidden;
-      details.hidden = !opening;
-      event.currentTarget.setAttribute('aria-expanded', String(opening));
-      if (!opening) {
-        closeLiveDetails();
-        return;
-      }
-
-      const range = readLiveDetailRange();
-      if (!range) {
-        const from = doc.getElementById('from')?.value || '';
-        const to = doc.getElementById('to')?.value || '';
-        const validation = validateLiveRange(from, to);
-        const message = getLiveRangeErrorMessage(validation);
-        liveRangeState.status = 'error';
-        liveRangeState.dirty = true;
-        setLiveRangeStatus(message, 'error');
-        setLiveRangePanelsMessage(message);
-        return;
-      }
-
-      const key = liveRangeKey(range.from, range.to);
-      if (!liveRangeState.dirty && liveRangeState.loadedKey === key) {
-        liveRangeState.status = 'ready';
-        setLiveRangeStatus('');
-        return;
-      }
-
-      if (typeof global.requestUiRefresh !== 'function') {
-        const message =
-          `Einzelwerte ${fmtDateDE(range.from)} bis ${fmtDateDE(range.to)} konnten nicht aktualisiert werden.`;
-        liveRangeState.status = 'error';
-        liveRangeState.dirty = true;
-        setLiveRangeStatus(message, 'error');
-        setLiveRangePanelsMessage(message);
-        return;
-      }
-
-      setLiveRangeStatus(
-        `Einzelwerte ${fmtDateDE(range.from)} bis ${fmtDateDE(range.to)} werden geladen ...`,
-        'loading'
-      );
-      setLiveRangePanelsMessage('Einzelwerte werden geladen ...');
-      try {
-        await global.requestUiRefresh({
-          reason: 'doctor:details-open',
-          doctor: true
-        });
-      } catch (err) {
-        const currentRange = readLiveDetailRange();
-        if (
-          details.hidden
-          || !currentRange
-          || liveRangeKey(currentRange.from, currentRange.to) !== key
-        ) {
-          return;
-        }
-        const message =
-          `Einzelwerte ${fmtDateDE(range.from)} bis ${fmtDateDE(range.to)} konnten nicht aktualisiert werden.`;
-        liveRangeState.status = 'error';
-        liveRangeState.dirty = true;
-        setLiveRangeStatus(message, 'error');
-        setLiveRangePanelsMessage(message);
-        logDoctorError('details open refresh failed', err);
+    el('doctorDetailsBtn')?.addEventListener('click', (event) => {
+      if (!currentAccess()()) return;
+      const details = el('doctorDailyWrap');
+      details.hidden = !details.hidden;
+      event.currentTarget.setAttribute('aria-expanded', String(!details.hidden));
+      if (details.hidden) return clearHistory();
+      details.style.setProperty('--doctor-head-height', headerHeight() + 'px');
+      setDoctorActiveTab('bp');
+      loadPage('bp');
+      loadPage('trend');
+      const root = scrollRoot();
+      root.scrollTop += details.getBoundingClientRect().top - root.getBoundingClientRect().top - headerHeight() - 8;
+    });
+    el('doctorTrendpilot')?.addEventListener('click', onHintAction);
+    scrollRoot()?.addEventListener('scroll', onDetailScroll, { passive: true });
+    global.addEventListener('offline', () => {
+      if (trainingLink || appModules.doctorCorrections?.active) return;
+      clearHistory();
+      if (detailsOpen()) {
+        loadPage(__doctorActiveTab);
+        loadPage('trend');
       }
     });
+    el('doctorPeriod')?.addEventListener('submit', submitPeriod);
+    el('doctorPeriod')?.addEventListener('input', checkPeriod);
+    el('doctorPeriodCancel')?.addEventListener('click', () => closePeriod());
+    el('doctorPeriod')?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      event.preventDefault();
+      closePeriod();
+    });
     doc.__doctorReportFirstBound = true;
+    // A native modal sits above the login overlay. A rejected request must
+    // release the protected surface before the user can sign in again.
+    const login = el('loginOverlay');
+    if (login) new MutationObserver(() => {
+      if (login.style.display === 'flex' && doctorVisible()) {
+        resetDoctorState();
+      }
+    }).observe(login, { attributes: true, attributeFilter: ['style'] });
   };
 
 // SUBMODULE: doctorApi @internal - registriert Öffentliche API-Funktionen im globalen Namespace
   const doctorApi = {
     renderDoctor,
-    exportDoctorJson,
+    exportDoctorJson: () => openConsumerPeriod('export'),
+    openConsumerPeriod,
     buildHealthExportV2,
+    acceptsLocalEntry,
     beginDoctorPanelLifecycle,
     resetDoctorState,
-    getActiveConsumerRange,
   };
 
   if (global.document?.readyState === 'loading') {

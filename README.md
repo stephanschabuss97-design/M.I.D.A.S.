@@ -188,7 +188,7 @@ mit diesen produktiven Schwerpunkten:
 - Trendpilot fuer mittelfristige Trends und kontextuelle Warnhinweise
 - Incident-Pushes nur fuer echte Ereignisse wie offene Medikation oder fehlende
   Abend-BP
-- Arztmodus mit aktuellem Arzt-Bericht, sekundären Zeitraumssichten und Export
+- Arztmodus mit aktuellem Arzt-Bericht, sekundären Einzelwerten, Verlauf und Export
 - Profilkontext fuer Limits, Hausarztkontakt und persoenliche Parameter
 - minimale native Android-Huelle als Widget-/Launcher-Node fuer passive
   Homescreen-Sichtbarkeit inkl. nativer OAuth-Aktivierung fuer Widget und Shell
@@ -249,12 +249,14 @@ und Codeentscheidungen begrenzen.
    MIDAS darf nicht in Reminder-Laerm kippen. Pushes sind Schutznetz, nicht
    Dauerberieselung.
 
-6. Arztmodus ist read-only orientiert.
-   Die Doctor View dient Uebersicht, Export und Berichten, nicht der taeglichen
-   Dateneingabe.
+6. Die Arztansicht öffnet zuerst den schreibgeschützten Bericht.
+   Nur Stephan kann in den entsperrten Einzelwerten ausdrücklich eine
+   bestehende Messung berichtigen oder einen einzelnen Eintrag löschen.
+   Neue Messungen erfasst er weiterhin in Capture.
 
 7. Modulgrenzen sind ernst gemeint.
-   Hub orchestriert. Capture schreibt. Doctor liest. Push entscheidet nicht
+   Hub orchestriert. Capture erfasst. Doctor liest und führt zur gezielten
+   Korrektur über die zuständige Fachlogik. Push entscheidet nicht
    fachlich. Profile liefert Kontext. Diese Grenzen sollen erhalten bleiben.
 
 ---
@@ -325,19 +327,41 @@ gefuehrt:
 Voice V1 nutzt denselben fachlichen Kern wie Text. Ziel ist nicht freie
 Unterhaltung, sondern schnelle, belastbare Alltagskommandos.
 
+### Ereignisse
+
+Seit dem lokalen Webstand v37 führt das goldene Pflaster im Karussell und in der
+Quickbar zum geschützten [Ereignisverlauf](docs/modules/Medical%20Events%20Module%20Overview.md).
+Beginn nachtragen, bei laufender Erkrankung das Ende frei lassen und später
+ergänzen. Mehrere Einträge dürfen sich überschneiden. Die persönliche
+Relevanz 4 oder 5 nimmt den Originaltext als Eigenangabe in einen neuen
+Bericht auf, wenn sich die Zeiträume an mindestens einem Tag überschneiden.
+Auch nach Änderung oder Löschung bleibt der gespeicherte Bericht bis
+zum bestätigten Ersatz erhalten.
+
 ### 5. Doctor View und Reports
 
 Die Arztansicht ist report-first aufgebaut:
 
-- genau ein aktueller Arztbericht fuer einen expliziten Zeitraum
+- ein gespeicherter Arztbericht für einen expliziten Zeitraum
 - ruhiger Leerzustand, solange noch kein Bericht erzeugt wurde
-- Zeitraumssichten fuer BP / Body / Lab / Training als sekundärer Drilldown
-- Verlaufsgrafik als bewusst geöffneter Zusatzkontext
-- versionierter JSON-Export fuer ChatGPT, Codex und einen künftigen MCP
+- Einzelwerte für Blutdruck, Notizen, Körper, Labor und Training ohne Datumswahl
+- Im lokalen Webstand v36 bleiben nach einer Korrektur der geöffnete Tab
+  und die Leseposition erhalten. Morgen und Abend sind getrennt wählbar.
+  V2-Training öffnet die zugehörige Sitzung in der Trainingshistorie.
+- Verlauf und JSON-Export mit jeweils eigener Zeitraumwahl
+- Health Export V3 ohne Bericht oder medizinische Ereignisse
 
-Der Bericht wird nur nach expliziter Bestätigung erzeugt und ersetzt den
-vorherigen Arztbericht in-place. Es gibt weder Monatsberichte noch eine
-Report-Inbox oder ein Report-Archiv.
+Der [Arztbericht](docs/modules/Reports%20Module%20Overview.md) trennt
+Zeitraum, Erstellung und letzten Datenvergleich. Du siehst die
+Datengrundlage, Laborwerte, eigene Ereignisse, Blutdruck, Medikationsplan,
+Körperwerte, Aktivität und Trendpilot. Fehlt bei einem Altbericht ein
+verlässlicher Zeit- oder Vergleichswert, bleibt das erkennbar. Änderungen
+werden erst mit „Neuer Bericht“ und deiner Bestätigung übernommen. Bis
+zum erfolgreichen Ersatz bleibt der bisherige Bericht erhalten.
+Es gibt keine automatische Neuerstellung und keine Berichtshistorie.
+
+[Webstand v38 und Aktivierungsreihenfolge](sql/HOW_TO.md#arztbericht-im-lokalen-webstand-v38)
+sind lokal vorbereitet. Die produktive Umstellung steht aus.
 
 ### 6. Trendpilot und Incidents
 
@@ -414,8 +438,9 @@ Gesundheits-Logger" beschrieben.
 | Intent Engine | Intent-Surface fuer Text und Voice | `app/modules/assistant-stack/intent/index.js` | [`docs/modules/Intent Engine Module Overview.md`][ref-7] |
 | Profile | Limits, Hausarztkontakt, Personenparameter | `app/modules/profile/index.js` | [`docs/modules/Profile Module Overview.md`][ref-8] |
 | Push / Incidents | Incident-Logik und Push-Transport | `app/modules/incidents/index.js` | [`docs/modules/Push Module Overview.md`][ref-9] |
-| Doctor View | Zeitraumssicht, Read-only Konsolidierung | `app/modules/doctor-stack/doctor/index.js` | [`docs/modules/Doctor View Module Overview.md`][ref-10] |
-| Reports | Monats- und Arztberichte | `app/modules/doctor-stack/reports/index.js` | [`docs/modules/Reports Module Overview.md`][ref-11] |
+| Ereignisse | Erkrankungen und Verletzungen nachtragen und abschließen | `app/modules/medical-events/index.js` | [Bedienung und Datenvertrag](docs/modules/Medical%20Events%20Module%20Overview.md) |
+| Doctor View | Geschützter Arztbericht und gezielte Korrektur der Einzelwerte | `app/modules/doctor-stack/doctor/index.js` | [`docs/modules/Doctor View Module Overview.md`][ref-10] |
+| Reports | Arztbericht für den gewählten Zeitraum | `app/modules/doctor-stack/reports/index.js` | [`docs/modules/Reports Module Overview.md`][ref-11] |
 | Trendpilot | Wochenfenster, Trends, Warnhinweise | `app/modules/vitals-stack/trendpilot/index.js` | [`docs/modules/Trendpilot Module Overview.md`][ref-12] |
 
 ### Unterstuetzende Module und Infrastruktur
@@ -596,7 +621,7 @@ enge Allowed Actions sind hier wichtiger als freie Konversation.
 ### Doctor View und Reports
 
 Die Arztansicht ist die konsolidierte Gegenperspektive zum Alltag. Ihr
-Primärinhalt ist genau ein aktueller Arztbericht; Einzelwerte, Verlauf und
+Primärinhalt ist der gespeicherte Arztbericht. Einzelwerte, Verlauf und
 JSON-Export bleiben bewusst sekundär. Der Bericht verdichtet einen explizit
 gewählten Zeitraum, ohne Diagnosen oder Therapieentscheidungen zu behaupten.
 
@@ -766,8 +791,8 @@ Ablaufkopie.
   beschaedigt.
 - Assistant und Voice, weil Allowed Actions, Confirm-Flows und lokale Intents
   nicht aufgeweicht werden duerfen.
-- Doctor View und Reports, weil hier Read-only-Vertraege und medizinischer
-  Zeitraumskontext stabil bleiben muessen.
+- Doctor View und Reports, weil der Bericht schreibgeschützt bleibt und
+  jede Korrektur an die ausgewählte Quelle und deren Zeitbezug gebunden ist.
 - Profile und persoenliche Limits, weil davon Bewertung, Hinweise und Guardrails
   in anderen Modulen abhaengen.
 

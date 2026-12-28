@@ -1305,18 +1305,33 @@
       captureIntakeState.totals &&
       typeof captureIntakeState.totals === 'object';
 
-    if (!options.forceRefresh && hasFreshData) {
-      return getCaptureIntakeSnapshot();
-    }
-    try {
-      await refreshCaptureIntake(options.reason || 'assistant:intake-header');
-    } catch (err) {
-      diag.add?.('[capture] fetchTodayIntakeTotals failed: ' + (err?.message || err));
+    let task = options.forceRefresh || (!hasFreshData && !activeIntakeRefresh)
+      ? refreshCaptureIntake(options.reason || 'assistant:intake-header')
+      : activeIntakeRefresh;
+    // A newer refresh may have taken ownership while the first one was loading.
+    while (task) {
+      try {
+        await task;
+      } catch (err) {
+        diag.add?.('[capture] fetchTodayIntakeTotals failed: ' + (err?.message || err));
+      }
+      task = activeIntakeRefresh;
     }
     return getCaptureIntakeSnapshot();
   }
 
-  async function refreshCaptureIntake(reasonOrOptions){
+  let intakeRefreshVersion = 0;
+  let activeIntakeRefresh = null;
+  function refreshCaptureIntake(reasonOrOptions){
+    const task = runIntakeRefresh(reasonOrOptions).finally(() => {
+      if (activeIntakeRefresh === task) activeIntakeRefresh = null;
+    });
+    activeIntakeRefresh = task;
+    return task;
+  }
+
+  async function runIntakeRefresh(reasonOrOptions){
+    const version = ++intakeRefreshVersion;
     const wrap = document.getElementById('cap-intake-wrap');
     const opts = (typeof reasonOrOptions === 'object' && reasonOrOptions) ? reasonOrOptions : {};
     const refreshReason = typeof reasonOrOptions === 'string'
@@ -1324,12 +1339,20 @@
       : (opts.reason || opts.source || 'manual');
 
     const dayIso = todayStr();
+    if (captureIntakeState.dayIso && captureIntakeState.dayIso !== dayIso) {
+      captureIntakeState.totals = { water_ml: 0, salt_g: 0, protein_g: 0 };
+    }
     captureIntakeState.dayIso = dayIso;
     clearCaptureIntakeInputs();
 
     const logKey = logCaptureRefreshStart(refreshReason, dayIso);
     const closeRefreshLog = (status, detail, severity) => {
       logCaptureRefreshEnd(refreshReason, dayIso, status, detail, severity);
+    };
+    const superseded = () => {
+      if (version === intakeRefreshVersion) return false;
+      closeRefreshLog('done');
+      return true;
     };
 
     if (wrap) {
@@ -1343,6 +1366,7 @@
       logged = false;
     }
 
+    if (superseded()) return;
     const effectiveLogged = (getAuthState() === 'unknown' && wasRecentlyLoggedIn()) ? true : !!logged;
     captureIntakeState.logged = effectiveLogged;
 
@@ -1359,6 +1383,7 @@
     setCaptureIntakeDisabled(false);
 
     const uid = await getUserId?.();
+    if (superseded()) return;
     if (!uid && getAuthState() !== 'unknown') {
       captureIntakeState.logged = false;
       captureIntakeState.totals = { water_ml: 0, salt_g: 0, protein_g: 0 };
@@ -1371,13 +1396,16 @@
 
     try {
       const totals = await loadIntakeToday({ user_id: uid, dayIso, reason: refreshReason });
+      if (superseded()) return;
       captureIntakeState.totals = totals || { water_ml: 0, salt_g: 0, protein_g: 0 };
       captureIntakeState.logged = true;
     } catch (e) {
+      if (superseded()) return;
       captureIntakeState.totals = { water_ml: 0, salt_g: 0, protein_g: 0 };
       captureIntakeState.logged = false;
       const errMsg = 'read_failed';
-      if (e?.status === 401 || e?.status === 403) {
+      // The transport already checked the current session for a stale response.
+      if (e?.code !== 'auth-context-changed' && (e?.status === 401 || e?.status === 403)) {
         showLoginOverlay?.(true);
       }
       uiError?.('Intake konnte nicht geladen werden. Bitte erneut versuchen.');

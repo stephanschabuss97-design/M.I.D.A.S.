@@ -15,19 +15,20 @@
  */
 
 // SUBMODULE: imports @internal - bindet Supabase-Submodule (Core, Auth, API)
-import * as state from './core/state.js?v=34';
-import * as client from './core/client.js?v=34';
-import * as http from './core/http.js?v=34';
-import * as auth from './auth/index.js?v=34';
-import * as realtime from './realtime/index.js?v=34';
-import * as intake from './api/intake.js?v=34';
-import * as vitals from './api/vitals.js?v=34';
-import * as notes from './api/notes.js?v=34';
-import * as select from './api/select.js?v=34';
-import * as push from './api/push.js?v=34';
-import * as systemComments from './api/system-comments.js?v=34';
-import * as trendpilot from './api/trendpilot.js?v=34';
-import * as reports from './api/reports.js?v=34';
+import * as state from './core/state.js?v=37';
+import * as client from './core/client.js?v=37';
+import * as http from './core/http.js?v=37';
+import * as auth from './auth/index.js?v=37';
+import * as realtime from './realtime/index.js?v=37';
+import * as intake from './api/intake.js?v=37';
+import * as vitals from './api/vitals.js?v=37';
+import * as notes from './api/notes.js?v=37';
+import * as select from './api/select.js?v=37';
+import * as push from './api/push.js?v=37';
+import * as systemComments from './api/system-comments.js?v=38';
+import * as trendpilot from './api/trendpilot.js?v=37';
+import * as medicalEvents from './api/medical-events.js?v=37';
+import * as reports from './api/reports.js?v=38';
 
 // SUBMODULE: aggregation @internal - kombiniert alle Module, erkennt doppelte Exporte
 const MODULE_SOURCES = [
@@ -43,6 +44,7 @@ const MODULE_SOURCES = [
   ['push', push],
   ['systemComments', systemComments],
   ['trendpilot', trendpilot],
+  ['medicalEvents', medicalEvents],
   ['reports', reports]
 ];
 

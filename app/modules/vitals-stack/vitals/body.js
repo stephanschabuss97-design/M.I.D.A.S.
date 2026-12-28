@@ -233,6 +233,9 @@
   }
   
   // SUBMODULE: API export & global attach @internal - registriert öffentliche Methoden und erweitert AppModules.body
+  appModules.body = Object.assign(appModules.body || {}, {
+    correctionRanges: { kg: [40, 250], cm: [50, 200], fat_pct: [0, 100], muscle_pct: [0, 100] }
+  });
   const bodyApi = {
     resetBodyPanel: resetBodyPanel,
     saveDaySummary: saveDaySummary,

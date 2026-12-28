@@ -18,7 +18,7 @@
  */
 
 // SUBMODULE: imports @internal - Supabase State-Verwaltung
-import { supabaseState, resetClientState } from './state.js?v=34';
+import { supabaseState, resetClientState } from './state.js?v=37';
 import { normalizePublicKey } from './public-key.js?v=34';
 export { normalizePublicKey } from './public-key.js?v=34';
 

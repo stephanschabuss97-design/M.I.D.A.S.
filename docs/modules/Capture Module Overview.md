@@ -5,6 +5,24 @@ Kurze Einordnung:
 - Rolle innerhalb von MIDAS: primäres Vitals-Capture-Panel für BP, Body und Lab; die eigenständige Training-Produktfläche schreibt seit R14 ausschließlich Activity V2.
 - Abgrenzung: keine Analyse/Reports, kein Export, keine Charts.
 
+## Korrekturen in den Einzelwerten
+
+Im lokalen Webstand v36 bleibt die Ersterfassung in Capture. Der
+Korrekturdialog übernimmt keine laufenden Formulareingaben. Er verwendet
+die gelesene Quelle, die bestehenden Eingabeprüfungen und SQL13/31.
+
+| Quelle | Änderbare Felder | Erhaltener Zusammenhang |
+| --- | --- | --- |
+| Blutdruck | Systolisch und diastolisch in mmHg, Puls/min, Kommentar | Morgen oder Abend, Reihenfolge und Kommentarpflicht, MAP und PP abgeleitet |
+| Körper | Gewicht in kg, Bauchumfang in cm, Fett und Muskel in % | Gewicht oder Umfang erforderlich, fehlende Anteile bleiben leer |
+| Labor | eGFR in ml/min/1,73 m² und Kreatinin in mg/dl, optional HbA1c in %, LDL in mg/dl, Kalium in mmol/l, CKD-Stufe und Kommentar | Pflichtpaar erhalten, keine Umrechnung und keine Ableitung der Stufe |
+| Tagesnotiz | Text | Eigene ID, unabhängig von beiden BP-Kommentaren |
+
+Unveränderte Felder behalten die Originalpräzision. Explizites Leeren
+entfernt nur das ausgewählte optionale Feld. Der Laborkommentar läuft
+über `payload.comment` zur Projektion `doctor_comment`. Tag, Messzeit,
+Typ, ID und Owner bleiben unverändert.
+
 Related docs:
 - [Bootflow Overview](bootflow overview.md)
 - [Activity Module Overview](Activity Module Overview.md)

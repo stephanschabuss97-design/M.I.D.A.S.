@@ -68,6 +68,8 @@ const getCommentElementUnsafe = (normalizedCtx) => {
     return getCommentElementUnsafe(normalized);
   };
 
+  const highPressure = (sys, dia) => sys > BP_SYS_THRESHOLD || dia > BP_DIA_THRESHOLD;
+
   function requiresBpComment(which) {
     let ctx;
     try {
@@ -79,10 +81,7 @@ const getCommentElementUnsafe = (normalizedCtx) => {
     const dia = Number($(bpSelector('dia', ctx))?.value);
     const el = getCommentElement(ctx);
     const comment = (el?.value || "").trim();
-    const sysHigh = Number.isFinite(sys) && sys > BP_SYS_THRESHOLD;
-    const diaHigh = Number.isFinite(dia) && dia > BP_DIA_THRESHOLD;
-    if (!sysHigh && !diaHigh) return false;
-    return comment.length === 0;
+    return highPressure(sys, dia) && !comment;
   }
 
   function updateBpCommentWarnings() {
@@ -168,6 +167,21 @@ const getCommentElementUnsafe = (normalizedCtx) => {
 
   const inBpRange = (value, min, max) => isFiniteBpNumber(value) && value >= min && value <= max;
 
+  function validateMeasurement(sys, dia, bpm) {
+    if (!inBpRange(sys, BP_SYS_MIN, BP_SYS_MAX)) return 'bp-systolic-out-of-range';
+    if (!inBpRange(dia, BP_DIA_MIN, BP_DIA_MAX)) return 'bp-diastolic-out-of-range';
+    if (sys <= dia) return 'bp-order-invalid';
+    if (bpm != null && !inBpRange(bpm, BP_PULSE_MIN, BP_PULSE_MAX)) return 'bp-pulse-out-of-range';
+    return null;
+  }
+
+  // Existing measurements must also satisfy the narrower SQL 13 contract.
+  appModules.bp = Object.assign(appModules.bp || {}, {
+    highPressure,
+    correctionRanges: { sys: [70, BP_SYS_MAX], dia: [BP_DIA_MIN, BP_DIA_MAX], pulse: [35, 200] },
+    validateMeasurement
+  });
+
   async function persistBpEntry({
     context,
     systolic,
@@ -189,18 +203,8 @@ const getCommentElementUnsafe = (normalizedCtx) => {
     const sys = Number(systolic);
     const dia = Number(diastolic);
     const bpm = pulse == null ? null : Number(pulse);
-    if (!inBpRange(sys, BP_SYS_MIN, BP_SYS_MAX)) {
-      return { ok: false, reason: 'bp-systolic-out-of-range' };
-    }
-    if (!inBpRange(dia, BP_DIA_MIN, BP_DIA_MAX)) {
-      return { ok: false, reason: 'bp-diastolic-out-of-range' };
-    }
-    if (sys <= dia) {
-      return { ok: false, reason: 'bp-order-invalid' };
-    }
-    if (bpm != null && !inBpRange(bpm, BP_PULSE_MIN, BP_PULSE_MAX)) {
-      return { ok: false, reason: 'bp-pulse-out-of-range' };
-    }
+    const reason = validateMeasurement(sys, dia, bpm);
+    if (reason) return { ok: false, reason };
 
     const resolvedDate = typeof date === 'string' && date ? date : $("#date")?.value || todayStr();
     const resolvedTime = typeof time === 'string' && time ? time : (ctx === 'M' ? '07:00' : '22:00');

@@ -11,7 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data:; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'self';">
   <meta name="theme-color" content="#121417">
   <title>Medical Incident and Data Analysis Software</title>
-  <link rel="stylesheet" href="app/app.css?v=32">
+  <link rel="stylesheet" href="app/app.css?v=38">
   <link rel="manifest" href="public/manifest.json">
   <!-- END MODULE -->
 </head>
@@ -364,6 +364,11 @@
               >
               <span class="sr-only">Assistant Text Chat</span>
             </button>
+              <button type="button" class="hub-icon" data-hub-module="medical-events"
+                data-carousel-id="medical-events" aria-pressed="false">
+                <img class="hub-icon-img" src="assets/img/Medical_events.svg" alt="" aria-hidden="true">
+                <span class="sr-only">Ereignisse</span>
+              </button>
               <button
                 type="button"
                 class="hub-icon"
@@ -456,6 +461,9 @@
               data-hub-module="assistant-text"
             >
               &#x1F4AC; Text Chat
+            </button>
+            <button type="button" class="hub-quickbar-btn" data-hub-module="medical-events">
+              <img src="assets/img/Medical_events.svg" width="21" height="21" alt=""> Ereignisse
             </button>
             <button
               type="button"
@@ -1286,6 +1294,16 @@
         </div>
       </div>
     </section>
+    <section class="hub-panel" id="hubEventsPanel" data-hub-panel="medical-events"
+      data-close-mode="instant" role="region" aria-labelledby="hubEventsTitle" aria-hidden="true" inert hidden>
+      <div class="hub-panel-scroll">
+        <header class="hub-panel-header">
+          <h2 id="hubEventsTitle">Ereignisse</h2>
+          <button type="button" class="hub-panel-close" data-panel-close aria-label="Ereignisse schließen">&times;</button>
+        </header>
+        <div class="hub-panel-body"></div>
+      </div>
+    </section>
     <!-- HUB-PANEL: Doctor -->
     <section
       class="hub-panel"
@@ -1317,7 +1335,7 @@
               <header class="doctor-report-shell-header">
                 <div>
                   <div class="doctor-report-eyebrow">Arzt-Bericht</div>
-                  <strong id="doctorPrimaryReportTitle">Aktueller Bericht</strong>
+                  <strong id="doctorPrimaryReportTitle">Gespeicherter Bericht</strong>
                 </div>
               </header>
               <div
@@ -1328,6 +1346,7 @@
               >
                 Bericht wird geladen ...
               </div>
+              <button id="doctorReportReload" type="button" class="btn ghost" hidden>Bericht erneut laden</button>
               <div class="doctor-primary-report" id="doctorPrimaryReport"></div>
               <div class="doctor-report-primary-actions">
                 <button
@@ -1339,7 +1358,7 @@
                 >
                   Neuer Bericht
                 </button>
-                <button class="btn ghost" id="doctorExportJson" type="button">
+                <button class="btn ghost" id="doctorExportJson" aria-controls="doctorPeriod" aria-expanded="false" type="button">
                   Export JSON
                 </button>
               </div>
@@ -1353,10 +1372,26 @@
                 >
                   Einzelwerte
                 </button>
-                <button class="btn ghost" id="doctorChartBtn" type="button">
+                <button class="btn ghost" id="doctorChartBtn" aria-controls="doctorPeriod" aria-expanded="false" type="button">
                   Verlauf
                 </button>
               </div>
+              <form class="doctor-report-create" id="doctorPeriod" hidden aria-labelledby="doctorPeriodTitle" novalidate>
+                <div class="doctor-report-create-head">
+                  <strong id="doctorPeriodTitle"></strong>
+                  <span class="small" id="doctorPeriodDays"></span>
+                </div>
+                <p id="doctorExportScope" class="small" hidden>Health Export V3 · Einzelwerte für den gewählten Zeitraum, ohne Erkrankungen, Verletzungen und Arztbericht.</p>
+                <div class="doctor-report-create-fields">
+                  <label>Von<input type="date" id="doctorPeriodFrom" required></label>
+                  <label>Bis<input type="date" id="doctorPeriodTo" required></label>
+                </div>
+                <div id="doctorPeriodError" class="doctor-report-create-error" role="alert" hidden></div>
+                <div class="doctor-report-create-actions">
+                  <button class="btn ghost" type="button" id="doctorPeriodCancel">Abbrechen</button>
+                  <button class="btn primary" type="submit" id="doctorPeriodSubmit"></button>
+                </div>
+              </form>
               <section
                 class="doctor-report-create"
                 id="doctorReportCreatePanel"
@@ -1375,6 +1410,7 @@
                       &times;
                     </button>
                   </div>
+                  <p class="small">Erst nach erfolgreicher Erstellung ersetzt der neue Bericht den gespeicherten Stand. Es gibt keine Berichtshistorie.</p>
                   <div class="doctor-report-create-fields">
                     <label class="small">
                       Von
@@ -1403,26 +1439,6 @@
               </section>
             </div>
             <div id="doctorDailyWrap" hidden>
-              <div class="toolbar doctor-detail-toolbar">
-                <strong>Einzelwerte</strong>
-                <div class="center-group">
-                  <label class="small">
-                    Von
-                    <input class="u-w-auto" type="date" id="from">
-                  </label>
-                  <label class="small">
-                    Bis
-                    <input class="u-w-auto" type="date" id="to">
-                  </label>
-                </div>
-              </div>
-              <div
-                class="doctor-live-range-status small"
-                id="doctorLiveRangeStatus"
-                role="status"
-                aria-live="polite"
-                hidden
-              ></div>
               <div class="doctor-trendpilot" id="doctorTrendpilot" aria-live="polite"></div>
               <div class="doctor-tabs tabs" role="tablist" aria-label="Datenbereiche">
                 <button class="btn ghost is-active" id="doctorTabBpBtn" data-doctor-tab="bp" role="tab" aria-selected="true" aria-controls="doctorTabBp" tabindex="0" type="button">Blutdruck</button>
@@ -1869,7 +1885,7 @@
   <script src="app/modules/assistant-stack/voice/index.js"></script>
   <script src="app/modules/hub/hub-aura3d.js"></script>
   <script src="app/modules/appointments/index.js"></script>
-  <script src="app/modules/profile/index.js"></script>
+  <script src="app/modules/profile/index.js?v=36"></script>
   <script src="app/modules/intake-stack/medication/index.js"></script>
   <script type="module" src="app/modules/assistant-stack/assistant/suggest-store.js"></script>
   <script type="module" src="app/modules/assistant-stack/assistant/suggest-ui.js"></script>
@@ -1877,7 +1893,8 @@
   <script type="module" src="app/modules/assistant-stack/assistant/day-plan.js"></script>
   <script type="module" src="app/modules/assistant-stack/assistant/index.js"></script>
   <script type="module" src="app/modules/assistant-stack/intent/index.js"></script>
-  <script src="app/modules/hub/index.js?v=34"></script>
+  <script src="app/modules/medical-events/index.js?v=38"></script>
+  <script src="app/modules/hub/index.js?v=37"></script>
   <!-- @refactor: moved to assets/js/ui.js -->
   <script src="assets/js/ui.js"></script>
   <!-- @refactor: moved to assets/js/ui-layout.js -->
@@ -1891,7 +1908,7 @@
   <!-- @refactor: Phase 2 app/core/capture-globals.js -->
   <script src="app/core/capture-globals.js"></script>
   <!-- @refactor: moved to assets/js/data-local.js -->
-  <script src="assets/js/data-local.js"></script>
+  <script src="assets/js/data-local.js?v=36"></script>
   <!-- @refactor: Phase 3 - app/modules/vitals-stack/vitals/index.js -->
   <script src="app/modules/vitals-stack/vitals/index.js"></script>
   <!-- Activity V2: exact R14 capture product order -->
@@ -1904,56 +1921,57 @@
   <script src="app/modules/vitals-stack/activity/v2/session-commit.js?v=30"></script>
   <script src="app/modules/vitals-stack/activity/v2/session-canonicalization.js?v=24"></script>
   <script src="app/modules/vitals-stack/activity/v2/activity-coaching-export.js?v=30"></script>
-  <script src="app/modules/vitals-stack/activity/v2/data-access.js?v=30"></script>
+  <script src="app/modules/vitals-stack/activity/v2/data-access.js?v=36"></script>
   <script src="app/modules/vitals-stack/activity/v2/session-shell.js?v=31"></script>
   <script src="app/modules/vitals-stack/activity/v2/session-correction.js?v=30"></script>
-  <script src="app/modules/vitals-stack/activity/v2/session-history.js?v=30"></script>
-  <script src="app/modules/vitals-stack/activity/v2/session-history-shell.js?v=30"></script>
+  <script src="app/modules/vitals-stack/activity/v2/session-history.js?v=36"></script>
+  <script src="app/modules/vitals-stack/activity/v2/session-history-shell.js?v=36"></script>
   <script src="app/modules/vitals-stack/activity/v2/activity-coaching-export-controller.js?v=30"></script>
   <script src="app/modules/vitals-stack/activity/v2/activity-coaching-export-shell.js?v=30"></script>
-  <script src="app/modules/vitals-stack/activity/v2/activity-product-controller.js?v=32"></script>
+  <script src="app/modules/vitals-stack/activity/v2/activity-product-controller.js?v=36"></script>
   <!-- @refactor: Phase 2 - app/modules/intake-stack/intake/index.js -->
-  <script src="app/modules/intake-stack/intake/index.js"></script>
+  <script src="app/modules/intake-stack/intake/index.js?v=37"></script>
   <!-- Shared capture helpers -->
   <script src="app/modules/vitals-stack/vitals/entry.js"></script>
     <!-- Breath timer engine (S4) -->
     <script src="app/modules/vitals-stack/vitals/breath-timer.js"></script>
     <!-- @refactor: Phase 3 - app/modules/vitals-stack/vitals/bp.js -->
-    <script src="app/modules/vitals-stack/vitals/bp.js"></script>
+    <script src="app/modules/vitals-stack/vitals/bp.js?v=36"></script>
     <!-- @refactor: Phase 3 - app/modules/vitals-stack/vitals/body.js -->
-    <script src="app/modules/vitals-stack/vitals/body.js"></script>
+    <script src="app/modules/vitals-stack/vitals/body.js?v=36"></script>
     <!-- @refactor: Phase 8 - app/modules/vitals-stack/protein/index.js -->
-    <script src="app/modules/vitals-stack/protein/index.js?v=31"></script>
+    <script src="app/modules/vitals-stack/protein/index.js?v=36"></script>
     <!-- @refactor: Phase 4 - app/modules/vitals-stack/vitals/lab.js -->
-    <script src="app/modules/vitals-stack/vitals/lab.js"></script>
+    <script src="app/modules/vitals-stack/vitals/lab.js?v=36"></script>
   <!-- @refactor: Phase 2 - app/supabase/index.js -->
   <!-- @refactor: Phase 2 - legacy proxy thin shim -->
-  <script type="module" src="app/supabase/index.js?v=34"></script>
-  <script src="app/core/android-webview-auth-bridge.js?v=34"></script>
-  <script type="module" src="assets/js/boot-auth.js?v=34"></script>
+  <script type="module" src="app/supabase/index.js?v=38"></script>
+  <script src="app/core/android-webview-auth-bridge.js?v=37"></script>
+  <script type="module" src="assets/js/boot-auth.js?v=38"></script>
   <!-- @refactor: moved to assets/js/ui-tabs.js -->
   <script src="assets/js/ui-tabs.js"></script>
   <!-- Incidents & Push (local) -->
-  <script src="app/modules/incidents/index.js"></script>
+  <script src="app/modules/incidents/index.js?v=36"></script>
   <!-- @refactor: moved to app/modules/vitals-stack/trendpilot/index.js -->
   <script src="app/modules/vitals-stack/trendpilot/index.js"></script>
   <!-- Activity consumer: exact R13 read-only product order -->
   <script src="app/modules/vitals-stack/activity/v2/activity-consumer.js"></script>
   <script src="app/modules/vitals-stack/activity/v2/activity-consumer-data-access.js"></script>
-  <script src="app/modules/doctor-stack/doctor/activity-consumer-view.js"></script>
+  <script src="app/modules/doctor-stack/doctor/activity-consumer-view.js?v=36"></script>
   <script src="app/modules/doctor-stack/doctor/health-export-v3.js"></script>
   <!-- @refactor: Phase 10 - app/modules/doctor-stack/reports/index.js -->
-  <script src="app/modules/doctor-stack/reports/index.js"></script>
-  <!-- @refactor: Phase 10 - app/modules/doctor-stack/doctor/index.js -->
-  <script src="app/modules/doctor-stack/doctor/index.js"></script>
+  <script src="app/modules/doctor-stack/reports/index.js?v=38"></script>
+  <!-- @refactor: Phase 10 - app/modules/doctor-stack/doctor/index.js?v=38 -->
+  <script src="app/modules/doctor-stack/doctor/corrections.js?v=36"></script>
+  <script src="app/modules/doctor-stack/doctor/index.js?v=38"></script>
   <!-- @refactor: Phase 9 - app/modules/doctor-stack/charts/index.js -->
-  <script src="app/modules/doctor-stack/charts/index.js?v=24"></script>
-  <script src="assets/js/main.js?v=34"></script>
+  <script src="app/modules/doctor-stack/charts/index.js?v=35"></script>
+  <script src="assets/js/main.js?v=36"></script>
   <!-- Login-Overlay (zentriert) -->
   <div id="loginOverlay" class="u-hidden">
     <div class="login-card" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
       <h3 id="loginTitle">Willkommen</h3>
-      <p class="small u-mb-8" id="loginSubtitle">Melde dich an, um Arzt-Ansicht & Diagramme zu nutzen.</p>
+      <p class="small u-mb-8" id="loginSubtitle">Melde dich an, um Ereignisse, Arzt-Ansicht und Diagramme zu nutzen.</p>
       <button class="btn primary u-w100-h48-mb12" id="googleLoginBtn" type="button">
         Mit Google anmelden
       </button>
@@ -2035,10 +2053,10 @@
     - CAPTURE (Intake) - State & Timer -> #SUBMODULES: 0, #@extract: 5, Exports:[refreshCaptureIntake, scheduleMidnightRefresh, maybeResetIntakeForToday, bindIntakeCapture, updateCaptureIntakeStatus] (moved to app/modules/intake-stack/intake/index.js)
     - DATA ACCESS (IndexedDB) -> #SUBMODULES: 2, #@extract: 0, Exports:[initDB, putConf, getConf, addEntry, updateEntry, getAllEntries, getEntryByRemoteId, deleteEntryLocal, dayIsoToMidnightIso]
     - AUTH - Header Cache -> #SUBMODULES: 1, #@extract: 0, Exports:[getHeaders]
-    - DATA ACCESS (REST/RPC) -> #SUBMODULES: 30, #@extract: 1, Exports:[deleteRemote, loadIntakeToday, saveIntakeTotals, saveIntakeTotalsRpc, fetchDailyOverview, deleteRemoteDay]
+    - DATA ACCESS (REST/RPC) -> #SUBMODULES: 30, #@extract: 1, Exports:[deleteRemote, loadIntakeToday, saveIntakeTotals, saveIntakeTotalsRpc, fetchDailyOverview]
     - APPOINTMENTS -> #SUBMODULES: 0, #@extract: 12, Exports:[refreshAppointments, handleAppointmentSave, handleAppointmentDone, bindAppointmentsPanel, setAppointmentBadge] (moved to assets/js/appointments.js)
     - CAPTURE (Intake) - Status & RPC Hooks -> #SUBMODULES: 0, #@extract: 7, Exports:[clearCaptureIntakeInputs, setCaptureIntakeDisabled, prepareIntakeStatusHeader, updateCaptureIntakeStatus, handleCaptureIntake] (moved to app/modules/intake-stack/intake/index.js)
-    - DOCTOR VIEW - Logic -> #SUBMODULES: 3, #@extract: 1, Exports:[renderDoctor, renderDoctorDay, exportDoctorJson] (moved to app/modules/doctor-stack/doctor/index.js)
+    - DOCTOR VIEW - Logic -> #SUBMODULES: 3, #@extract: 1, Exports:[renderDoctor, renderDoctorDay, exportDoctorJson] (moved to app/modules/doctor-stack/doctor/index.js?v=38)
     - CHARTS (SVG/Canvas) -> #SUBMODULES: 15, #@extract: 3, Exports:[chartPanel]
     - UI / ROUTING / VIEWS - Navigation (Tabs/Resume/Focus) -> #SUBMODULES: 1, #@extract: 1, Exports:[setTab, bindTabs]
     - BP (Blood Pressure) - Validierung -> #SUBMODULES: 0, #@extract: 5, Exports:[requiresBpComment, updateBpCommentWarnings, resetBpPanel] (moved to app/modules/vitals-stack/vitals/bp.js)

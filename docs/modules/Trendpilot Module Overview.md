@@ -1,5 +1,13 @@
 # Trendpilot Module - Functional Overview
 
+## Berichtsauswahl ab lokalem Webstand v38
+
+[SQL33](../../sql/33_Report_Snapshot.sql) übernimmt aus `trendpilot_events_range`
+nur bestehende Warnungen und kritische Hinweise mit mindestens einem
+gemeinsamen Tag. Typ, Schwere und echte Fenstergrenzen zählen für den
+Vergleich. Eine Quittierung allein ändert den Bericht nicht. Öffnen und
+Erstellen lösen keine neue Trendberechnung aus.
+
 ## R13-Produktionsstand (2026-08-26)
 
 Trendpilot v32 läuft produktiv mit `verify_jwt=false` und derselben
@@ -193,7 +201,8 @@ historische Events verwenden bis R13 weiterhin `sessions_4w`.
 - Popup-Trigger wird nach Bootflow `IDLE` sowie nach Auth-Decision erneut angestossen.
 - Constraints: braucht genug Wochen Daten, depende on Supabase exports.
 - `trendpilot:latest` Event fuer Capture-Pill.
-- `fetchTrendpilotEventsRange` fuer Doctor-Block.
+- Seit v35 liest `loadDoctorHints` die Hinweise unabhängig von der Chart-Periode. Drei Gruppen nach window_from und UUID, vollständige Originalfenster, Fortsetzung unterhalb des letzten Starttags. Nach Bestätigen oder Löschen per ID wird der sichtbare Umfang neu gelesen. `fetchTrendpilotEventsRange` bleibt für die zeitlich begrenzten Chart-Bänder.
+- Im lokalen Webstand v36 verändern Laborkorrekturen keine gespeicherten Hinweise. Der nächste reguläre Lauf liest korrigierte eGFR- und Kreatininwerte im jeweiligen Wochenfenster. Eine Korrektur startet keinen Trendpilot-Lauf.
 - `loadTrendpilotBands` fuer Charts.
 
 ---

@@ -1,5 +1,17 @@
 # Protein Module - Functional Overview
 
+## Korrekturen im lokalen Webstand v36
+
+Bei betroffenem jüngstem Gewicht, geänderter jüngster Laborstufe oder
+Löschung der entsprechenden Quelle verwirft der Client den bisherigen
+Gewichtskontext. Das gilt auch bei relevanter V1-Löschung im aktuellen
+28-Tage-Fenster. Der Handler bestimmt die gültige Grundlage selbst,
+bezogen auf heute in Wien und ohne erzwungenen Lauf. Bei fehlendem
+Gewicht bleibt die Folge unbestätigt. Kein historischer Eingabewert
+wird als heutiges Gewicht eingesetzt. Profilfallback, ärztliche Sperre
+und Cooldown bleiben beim Handler. Training V2 nutzt seinen eigenen
+Pfad nach bestätigter Korrektur oder Löschung.
+
 ## C4-Produktionsstand (2026-10-03)
 
 Protein-Edge v32 verwendet für den Activity-Score ausschließlich die

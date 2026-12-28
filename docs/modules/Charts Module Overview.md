@@ -45,7 +45,7 @@ Related docs:
 - `chartPanel.init()` bindet DOM, Tooltip, Events.
 
 ### 4.2 User-Trigger
-- Doctor-Panel: Button `Werte anzeigen`.
+- Doctor-Panel: Button „Verlauf“ mit bestätigter Zeitraumwahl.
 - Metric-Select (`#metricSel`) wechselt zwischen BP/Body.
 - Body-Comp Toggle (BIA) erscheint nur im Body-Chart.
 
@@ -72,7 +72,11 @@ Related docs:
 
 ## 6. Arzt-Ansicht / Read-Only Views
 
-- Chart wird aus Doctor-Ansicht geoeffnet und nutzt deren Range.
+- Seit v35 öffnet auch der Hub-Shortcut nach dem Unlock die Zeitraumwahl. Die bestätigten 1 bis 400 Wiener Kalendertage bleiben beim Metrikwechsel erhalten. Schließen verwirft ausstehende Zeichenaufträge, Werte und Tooltip. Der BIA-Schalter bleibt bedienbar.
+- Im lokalen v37 öffnet der Hub nach seiner eigenen Entsperranfrage die
+  Zeitraumwahl genau für das noch aktuelle Ziel. Der Einstieg „Ereignisse“
+  löst keinen Chart-Auftrag aus.
+- Nach Korrekturen in v36 liest ein neu geöffneter Verlauf die gewählte Periode erneut. Die angezeigte Karte und der gespeicherte Bericht bestimmen den Messwert nicht.
 - BMI/WHtR basieren auf letztem Messwert; Trendpfeile basieren auf erstem vs letztem Wert im Zeitraum.
 - Muskelstatus wird aus Body-Messungen (kg + BIA) geglaettet und als Trend angezeigt, inklusive Gewichtsdifferenz im Header.
 
@@ -89,7 +93,7 @@ Related docs:
 ## 8. Events & Integration Points
 
 - Public API / Entry Points: `AppModules.charts.chartPanel.show/draw`, Doctor Chart-Button.
-- Source of Truth: Range aus Doctor-Ansicht, Daten via `getFiltered`.
+- Source of Truth: bestätigte Verlaufsperiode unabhängig von den Einzelwerten, Daten via `getFiltered`.
 - Side Effects: `diag.add` Logs, Trendpilot-Bands geladen.
 - Constraints: Chart-DOM erforderlich, Metrics nur BP/Body.
 - `requestUiRefresh({ chart: true })` triggert `chartPanel.draw()`.
@@ -116,7 +120,7 @@ Related docs:
 ## 11. Status / Dependencies / Risks
 
 - Status: aktiv.
-- Dependencies (hard): Doctor-Range, BP/Body APIs (`app/supabase/api/vitals.js`), Chart-DOM.
+- Dependencies (hard): Zeitraumwahl für den Verlauf, BP/Body APIs (`app/supabase/api/vitals.js`), Chart-DOM.
 - Dependencies (soft): Trendpilot-Bands.
 - Known issues / risks: grosse Ranges -> Performance; leere Daten -> leere Charts.
 - Backend / SQL / Edge: Reads via Supabase APIs (keine eigene SQL).

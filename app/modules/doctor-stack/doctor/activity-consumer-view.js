@@ -177,7 +177,9 @@
       if (unit.note) {
         appendText(doc, row, 'p', 'activity-consumer-note', unit.note);
       }
-      if (unit.source === 'activity_v1' && typeof actions.deleteUnit === 'function') {
+      if (typeof actions.attachActions === 'function') {
+        actions.attachActions(row, unit);
+      } else if (unit.source === 'activity_v1' && typeof actions.deleteUnit === 'function') {
         const button = appendText(doc, row, 'button', 'activity-consumer-delete', 'Löschen');
         button.type = 'button';
         button.dataset.action = 'delete-v1';

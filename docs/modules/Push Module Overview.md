@@ -1,5 +1,16 @@
 # Push Module - Functional Overview
 
+## Abendstatus im lokalen Webstand v36
+
+Nach einer Korrektur des heutigen Blutdrucks liest die Arztansicht die
+verbleibenden Messungen. Der jüngste Abruf berücksichtigt auch eine
+inzwischen erfasste Messung. Solange der Bestand unbestätigt ist, darf
+keine lokale Meldung „Abend-Blutdruck fehlt“ erscheinen. Das gilt auch
+nach einer fehlgeschlagenen Abfrage bis zur nächsten Bestätigung oder
+zum Tageswechsel. Eine bestätigte Lücke wird erst bei regulärer
+Bewertung berücksichtigt. Historische Änderungen lösen keinen Push aus.
+Der produktive Zeitgeber bleibt unverändert.
+
 ## Produktiver Incidents-Zeitgeber
 
 Supabase Cron ruft `midas-incidents-scheduler` mit einer kurzlebigen

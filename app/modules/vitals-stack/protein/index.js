@@ -20,6 +20,7 @@
   const getSupabaseApi = () => appModules.supabase || global.SupabaseAPI || {};
   const getSupabaseState = () => getSupabaseApi()?.supabaseState || null;
   const getAuthState = () => getSupabaseState()?.authState || 'unknown';
+  let weightGeneration = 0;
   let latestWeightCache = null;
   let latestWeightPromise = null;
   const ACTIVITY_TRIGGERS = ['activity_save', 'activity_correction', 'activity_delete'];
@@ -45,6 +46,11 @@
     global.document?.dispatchEvent(new CustomEvent('protein:refresh-state'));
   };
 
+  const invalidateWeight = () => {
+    weightGeneration++;
+    latestWeightCache = null;
+    latestWeightPromise = null;
+  };
   const loadLatestStoredWeight = async () => {
     if (latestWeightCache && Number.isFinite(latestWeightCache.value)) {
       return latestWeightCache.value;
@@ -54,6 +60,7 @@
     if (typeof supabase?.getUserId !== 'function' || typeof supabase?.sbSelect !== 'function') {
       return null;
     }
+    const generation = weightGeneration;
     latestWeightPromise = (async () => {
       const userId = await supabase.getUserId();
       if (!userId) return null;
@@ -65,11 +72,12 @@
         limit: 1
       });
       const row = Array.isArray(rows) && rows.length ? rows[0] : null;
-      const value = row && Number.isFinite(Number(row.kg)) ? Number(row.kg) : null;
+      const value = row?.kg != null && Number.isFinite(Number(row.kg)) ? Number(row.kg) : null;
+      if (generation !== weightGeneration) return null;
       if (value !== null) latestWeightCache = { value };
       return value;
     })().finally(() => {
-      latestWeightPromise = null;
+      if (generation === weightGeneration) latestWeightPromise = null;
     });
     return latestWeightPromise;
   };
@@ -136,7 +144,7 @@
     return merged;
   };
 
-  async function callProteinTargets(payload = {}, { reason = 'manual' } = {}) {
+  async function callProteinTargets(payload = {}, { reason = 'manual', current = null } = {}) {
     const supabaseApi = getSupabaseApi();
     const fetchWithAuth = supabaseApi.fetchWithAuth;
     const baseUrlFromRest = supabaseApi.baseUrlFromRest;
@@ -166,13 +174,15 @@
     diag.add?.(`[protein] edge start reason=${reason}`);
 
     const response = await fetchWithAuth(
-      (headers) =>
-        fetch(endpoint.toString(), {
+      (headers) => {
+        if (current && !current()) throw new Error('Closed');
+        return fetch(endpoint.toString(), {
           method: 'POST',
           headers: makeJsonHeaders(headers),
           body: JSON.stringify(payload || {})
-        }),
-      { tag: 'protein-targets', maxAttempts: 1 }
+        });
+      },
+      { tag: 'protein-targets', requestUrl: endpoint.toString(), maxAttempts: current ? 0 : 1, retry401: !current }
     );
 
     if (!response.ok) {
@@ -239,6 +249,25 @@
 
   appModules.protein = Object.assign(appModules.protein || {}, {
     recomputeTargets,
+    invalidateWeight,
+    async refreshAfterCorrection(today, current) {
+      invalidateWeight();
+      const weight = await loadLatestStoredWeight();
+      if (!current()) return;
+      if (!weight) throw new Error('Missing weight');
+      // Let the handler resolve the current weight and stage itself. Anchor the
+      // activity window to today, even when the last measurement is older.
+      const result = await callProteinTargets({ trigger: 'manual', dayIso: today, force: false },
+        { reason: 'correction', current });
+      if (!current()) return;
+      if (!result?.ok || result.dry_run || (result.skipped !== false && result.reason !== 'cooldown_unchanged')) {
+        throw new Error('Unconfirmed targets');
+      }
+      const profile = appModules.profile;
+      if (profile.getSyncStatus().status === 'loading') await profile.sync();
+      if (current()) await profile.sync({ reason: 'correction', current });
+      if (profile.getSyncStatus().status !== 'ready') throw new Error('Unconfirmed profile');
+    },
     refreshAfterActivity,
     getActivityRefreshState,
     loadStoredContext,

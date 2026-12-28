@@ -24,6 +24,31 @@ Importquelle. Nach dem Import ist dieser Repo-Pfad die technische Source of
 Truth fuer Backend-Code. Der alte externe Workspace wurde entfernt;
 Legacy-Backup ist kein aktueller Source- oder Wiederherstellungsanker.
 
+## Arztbericht im lokalen Webstand v38
+
+`midas-monthly-report` bleibt ein manueller Range-Endpunkt ohne Scheduler.
+Vor dem Webwechsel [SQL31 bis SQL33](../sql/HOW_TO.md#arztbericht-im-lokalen-webstand-v38)
+und die realen Rollen prüfen. Alter und neuer Generator dürfen nicht
+gleichzeitig schreiben. Produktive Freigabe und Rückweg gesondert belegen.
+
+- POST mit öffentlichem API-Key und Bearer des verifizierten, nicht
+  anonymen MIDAS-Owners. Kein Service-Caller. Der bestehende interne
+  Client `monthly_report_backend` liest nur die bisherige Identität im
+  Ownerbereich. Keine zusätzlichen Secrets, Cronjobs oder privilegierten RPCs.
+- [Request](supabase/functions/midas-monthly-report/request-contract.ts)
+  mit `report_type=range_report`, 1–400 Kalendertagen bis heute in Wien,
+  optionaler Auftrags-ID und erwarteter Vorversion für kompatible Clients.
+  Der v38-Client übergibt beide. Bei unklarer Antwort erst rücklesen.
+- Der Userclient lädt über SQL33 die gemeinsame Lesesicht.
+  [Quellprüfung](supabase/functions/midas-monthly-report/report-sources.ts),
+  Berechnung und Activity-Validierung erfolgen vor dem atomaren Ersatz
+  unter Nutzerrechten. Keine Teilberichte. Konflikt 409, interner Fehler
+  ohne Rohdaten. Ein bestätigter Write bleibt bei Lesefehler bestätigt.
+- [QA](../docs/qa/health-capture-reports.md#arztbericht-und-integration)
+  trennt isolierte Deckung von produktiven Prüfungen. Bei späterer Freigabe
+  [Edge-Runbook](../docs/qa/runbooks/edge-function-deploy-smoke.md) anwenden.
+  Ein Rückwechsel erfordert den passenden Web- und Workerstand.
+
 ## Deno Checks
 
 Jede Function wird lokal einzeln statisch geprueft:

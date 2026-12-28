@@ -1,87 +1,42 @@
-'use strict';
-/**
- * MODULE: supabase/api/reports.js
- * Description: Wraps the midas-monthly-report Edge Function so the Doctor View can request manual reports.
- */
+import { readSupabaseConfiguration } from '../core/client.js?v=37';
+import { fetchWithAuth, headerUser } from '../core/http.js?v=37';
 
-import { baseUrlFromRest } from '../core/client.js?v=34';
-import { fetchWithAuth } from '../core/http.js?v=34';
-
-const globalWindow = typeof window !== 'undefined' ? window : undefined;
-const diag =
-  (globalWindow?.diag ||
-    globalWindow?.AppModules?.diag ||
-    globalWindow?.AppModules?.diagnostics ||
-    { add() {} });
-const MAX_PUBLIC_ERROR_LENGTH = 200;
-
-const readPublicErrorMessage = (raw) => {
-  if (!raw) return '';
-  try {
-    const parsed = JSON.parse(raw);
-    return typeof parsed?.error === 'string'
-      ? parsed.error.slice(0, MAX_PUBLIC_ERROR_LENGTH)
-      : '';
-  } catch (_) {
-    return '';
+async function post(scope, path, body) {
+  const config = await readSupabaseConfiguration();
+  if (!config || !scope.current()) throw new Error('report-unavailable');
+  const url = config.base + path;
+  const response = await fetchWithAuth(async headers => {
+    if (!scope.current() || !scope.owner || headerUser(headers) !== scope.owner) {
+      throw new Error('report-locked');
+    }
+    const result = await fetch(url, {
+      method: 'POST', headers, cache: 'no-store', redirect: 'error',
+      body: JSON.stringify(body)
+    });
+    return { status: result.status, data: result.ok ? await result.json() : null };
+  }, { requestUrl: url, maxAttempts: 0, retry401: false, tag: 'doctor-report' });
+  if (!scope.current()) throw new Error('report-locked');
+  if (response.status !== 200) {
+    throw Object.assign(new Error('report-request'), { status: response.status });
   }
-};
+  return response.data;
+}
 
-const getConf = (...args) => {
-  const fn = globalWindow?.getConf;
-  if (typeof fn !== 'function') {
-    return Promise.reject(new Error('reports: getConf unavailable'));
+export async function generateDoctorReportRemote({ from, to, previous, request_id, ...scope }) {
+  const result = await post(scope, '/functions/v1/midas-monthly-report', {
+    from, to, report_type: 'range_report', previous, request_id
+  });
+  const row = result?.report;
+  if (!row?.id || !row.payload?.generated_at || row.payload.meta?.document?.request !== request_id ||
+      row.payload.period?.from !== from || row.payload.period?.to !== to) {
+    throw new Error('report-unconfirmed');
   }
-  try {
-    return Promise.resolve(fn(...args));
-  } catch (err) {
-    return Promise.reject(err);
-  }
-};
+  return result;
+}
 
-const resolveFunctionsEndpoint = async (functionName) => {
-  const restUrl = await getConf('webhookUrl');
-  const base = baseUrlFromRest(restUrl);
-  if (!base) {
-    const err = new Error('reports: Supabase base URL missing');
-    err.status = 0;
-    throw err;
-  }
-  const safeName = String(functionName || '').replace(/^\/+/, '');
-  return `${base}/functions/v1/${safeName}`;
-};
-
-export async function generateDoctorReportRemote({ from, to } = {}) {
-  const endpoint = await resolveFunctionsEndpoint('midas-monthly-report');
-  const body = {
-    from,
-    to,
-    report_type: 'range_report'
-  };
-  const res = await fetchWithAuth(
-    (headers) =>
-      fetch(endpoint, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      }),
-    { requestUrl: endpoint,  tag: 'doctorReport:generate', maxAttempts: 1 }
-  );
-  if (!res.ok) {
-    const raw = await res.text().catch(() => '');
-    const publicMessage = res.status < 500
-      ? readPublicErrorMessage(raw)
-      : '';
-    diag.add?.(
-      `[reports] doctor report failed ${res.status}`
-        + (publicMessage ? ` ${publicMessage}` : '')
-    );
-    throw new Error(
-      `doctor report failed (${res.status})`
-        + (publicMessage ? `: ${publicMessage}` : '')
-    );
-  }
-  const data = await res.json().catch(() => ({}));
-  diag.add?.('[reports] doctor report generated');
-  return data;
+export function checkRangeReport(scope, report) {
+  return post(scope, '/rest/v1/rpc/check_range_report', {
+    p_id: report.id, p_generated: report.payload.generated_at,
+    p_request: report.payload.meta.document.request
+  });
 }

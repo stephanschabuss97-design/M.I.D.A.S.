@@ -27,9 +27,9 @@
 
 
 // SUBMODULE: imports @internal - Auth Core & UI Overlay
-import { isLoggedInFast } from './core.js?v=34';
-import { showLoginOverlay } from './ui.js?v=34';
-import { supabaseState } from '../core/state.js?v=34';
+import { getSessionHeaders, headerUser, headerExpiry } from '../core/http.js?v=37';
+import { showLoginOverlay } from './ui.js?v=37';
+import { supabaseState } from '../core/state.js?v=37';
 
 // SUBMODULE: globals @internal - Diagnosezugang & Window-Hilfen
 const globalWindow = typeof window !== 'undefined' ? window : undefined;
@@ -68,6 +68,51 @@ const putConf = (...args) => {
 // SUBMODULE: state @internal - interne Flags für Lock-Zustände
 let __doctorUnlocked = false;
 let __pendingAfterUnlock = null;
+let pendingUnlock = null;
+let owner = null;
+let expires = 0;
+
+function settle(ok) {
+  const request = pendingUnlock;
+  pendingUnlock = null;
+  if (!request) return;
+  clearTimeout(request.timer);
+  request.controller.abort();
+  request.cancelSetup?.();
+  request.resolve(ok);
+}
+
+function invalidate() {
+  settle(false);
+  owner = null;
+  __pendingAfterUnlock = null;
+  __doctorUnlocked = false;
+  globalWindow?.AppModules?.hub?.closePanel?.('medical-events');
+  globalWindow?.AppModules?.medicalEvents?.forgetPendingCreate?.();
+  globalWindow?.AppModules?.doctor?.resetDoctorState?.({ preserveUnlock: true, status: 'idle' });
+  if (globalWindow?.document?.body?.classList.contains('app-locked')) lockUi(false);
+}
+
+// Both PIN and passkey must finish the same request that started them.
+async function completeUnlock(request) {
+  if (!request || request !== pendingUnlock || request.settingUp) return false;
+  const headers = await getSessionHeaders();
+  if (request !== pendingUnlock || request.settingUp) return false;
+  if (!owner || headerUser(headers) !== owner || request.generation !== supabaseState.clientGeneration) {
+    invalidate();
+    return false;
+  }
+  expires = headerExpiry(headers);
+  if (request.setup) {
+    await runSetup(request);
+    return false;
+  }
+  __doctorUnlocked = true;
+  lockUi(false);
+  settle(true);
+  if (!request.hub) await resumeAfterUnlock();
+  return true;
+}
 
 // SUBMODULE: random utils @internal - sichere Zufallsbytes
 const u8 = (len) => {
@@ -293,7 +338,7 @@ const configureLockOverlay = ({
       ? ''
       : webAuthnAvailable
       ? 'Bitte zuerst Passkey einrichten.'
-      : 'Passkey/WebAuthn nicht verfuegbar.';
+      : 'Passkey/WebAuthn nicht verfügbar.';
   }
   const setupBtn = document.getElementById('setupPasskeyBtn');
   if (setupBtn) {
@@ -304,7 +349,19 @@ const configureLockOverlay = ({
   setLockMsg(message);
 };
 
-export function lockUi(on) {
+export function lockUi(on, request = null) {
+  if (on && request !== pendingUnlock) invalidate();
+  if (!on && !__doctorUnlocked) {
+    settle(false);
+    owner = null;
+    __pendingAfterUnlock = null;
+  }
+  if (on) {
+    globalWindow?.AppModules?.hub?.closePanel?.('medical-events');
+    globalWindow?.AppModules?.medicalEvents?.forgetPendingCreate?.();
+    __doctorUnlocked = false;
+    globalWindow?.AppModules?.doctor?.resetDoctorState?.({ preserveUnlock: true, status: 'idle' });
+  }
   document.body.classList.toggle('app-locked', !!on);
   const ov = document.getElementById('appLock');
   if (!ov) return;
@@ -327,7 +384,7 @@ export function lockUi(on) {
   } else {
     globalWindow?.focusTrap?.deactivate?.();
     const pin = document.getElementById('pinInput');
-    if (pin && typeof pin.blur === 'function') pin.blur();
+    if (pin) { pin.value = ''; pin.blur?.(); }
   }
 }
 
@@ -336,7 +393,7 @@ const focusableSelectors =
   'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
   // SUBMODULE: promptForPin @internal - erzeugt interaktives PIN-Eingabedialog-Overlay
-const promptForPin = () =>
+const promptForPin = request =>
   new Promise((resolve) => {
     const previousActive = document.activeElement;
     const overlay = document.createElement('div');
@@ -360,7 +417,7 @@ const promptForPin = () =>
 
     const desc = document.createElement('p');
     desc.id = 'supabase-pin-desc';
-    desc.textContent = 'Bitte eine 4 bis 10-stellige PIN festlegen. Die PIN wird verschluesselt gespeichert.';
+    desc.textContent = 'Bitte eine PIN mit 4 bis 10 Ziffern festlegen.';
     desc.style.margin = '0';
     desc.style.fontSize = '.95rem';
     desc.style.color = '#374151';
@@ -424,6 +481,8 @@ const promptForPin = () =>
     };
 
     const close = (result) => {
+      request.cancelSetup = null;
+      input.value = '';
       overlay.removeEventListener('keydown', trapFocus);
       overlay.remove();
       if (previousActive && typeof previousActive.focus === 'function') {
@@ -432,9 +491,11 @@ const promptForPin = () =>
       resolve(result);
     };
 
+    request.cancelSetup = () => close(null);
     overlay.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         close(null);
       }
     });
@@ -544,24 +605,50 @@ export function setDoctorAccess(enabled) {
 }
 
 // SUBMODULE: requireDoctorUnlock @public - prüft Login & startet Entsperr-Workflow (PIN/Passkey)
-export async function requireDoctorUnlock() {
-  if (!(await isLoggedInFast())) {
-    showLoginOverlay();
+export async function requireDoctorUnlock({ hub = false, target = null } = {}) {
+  settle(false);
+  if (hub) __pendingAfterUnlock = null;
+  const request = { hub, target, generation: supabaseState.clientGeneration, controller: new AbortController() };
+  const result = new Promise(resolve => { request.resolve = resolve; });
+  pendingUnlock = request;
+  request.timer = setTimeout(() => { if (pendingUnlock === request) invalidate(); }, 60000);
+  const generation = supabaseState.headerGeneration;
+  const headers = await getSessionHeaders();
+  if (pendingUnlock !== request) return false;
+  const user = headerUser(headers);
+  if (!user || (owner && owner !== user)) {
+    invalidate();
+    if (!user && generation === supabaseState.headerGeneration) showLoginOverlay();
+    else globalWindow?.uiError?.('Sitzung hat sich geändert. Bitte erneut öffnen.');
     return false;
   }
-  if (__doctorUnlocked) return true;
-
-  let credId = null;
-  try {
-    credId = await getConf(LOCK_CRED_ID_KEY);
-  } catch (_) {
-    credId = null;
+  owner = user;
+  expires = headerExpiry(headers);
+  if (__doctorUnlocked) {
+    settle(true);
+    return true;
   }
-  const hasPasskey = !!credId;
+
+  let hasPasskey;
+  try {
+    const [credential, pin, legacy] = await Promise.all([
+      getConf(LOCK_CRED_ID_KEY), getConf(LOCK_PIN_KDF_KEY), getConf(LOCK_PIN_HASH_KEY)
+    ]);
+    hasPasskey = !!credential;
+    request.configured = !!(credential || pin || legacy);
+  } catch (_) {
+    if (pendingUnlock === request) {
+      invalidate();
+      globalWindow?.uiError?.('Sperre konnte nicht geprüft werden.');
+    }
+    return false;
+  }
   const webAuthnAvailable = await isWebAuthnAvailable();
 
+  if (pendingUnlock !== request) return false;
   if (hasPasskey && webAuthnAvailable) {
-    const ok = await unlockWithPasskey();
+    const ok = await (hub ? Promise.race([unlockWithPasskey(), result]) : unlockWithPasskey());
+    if (pendingUnlock !== request) return hub ? result : ok;
     if (ok) return true;
 
     configureLockOverlay({
@@ -569,63 +656,38 @@ export async function requireDoctorUnlock() {
       webAuthnAvailable: true,
       message: 'Entsperren abgebrochen - du kannst Passkey erneut versuchen oder PIN nutzen.'
     });
-    lockUi(true);
-    return false;
+    lockUi(true, request);
+    return hub ? result : false;
   }
 
   if (!hasPasskey && webAuthnAvailable) {
     configureLockOverlay({
       hasPasskey: false,
       webAuthnAvailable: true,
-      message: 'Kein Passkey eingerichtet. Bitte Passkey einrichten oder PIN nutzen.',
-      highlightSetup: true
+      message: request.configured ? 'Bitte mit PIN entsperren.' : 'Bitte Passkey oder PIN einrichten.',
+      highlightSetup: !request.configured
     });
-    lockUi(true);
-    return false;
+    lockUi(true, request);
+    return hub ? result : false;
   }
 
   configureLockOverlay({
     hasPasskey,
     webAuthnAvailable: false,
-    message: 'Passkey / Windows Hello ist nicht verfuegbar - bitte PIN verwenden.'
+    message: request.configured ? 'Passkey ist nicht verfügbar. Bitte PIN verwenden.' : 'Bitte PIN einrichten.'
   });
-  lockUi(true);
-  return false;
+  lockUi(true, request);
+  return hub ? result : false;
 }
 
 // SUBMODULE: resumeAfterUnlock @public - führt nach Entsperrung die vorgesehene Aktion aus
 export async function resumeAfterUnlock(intent) {
+  if (!__doctorUnlocked || pendingUnlock?.hub) return;
   const target = intent || __pendingAfterUnlock || 'doctor';
   __pendingAfterUnlock = null;
-  if (target === 'chart') {
+  if (target === 'chart' || target === 'export') {
     await globalWindow?.setTab?.('doctor');
-    await globalWindow?.requestUiRefresh?.({
-      reason: 'unlock:chart-context',
-      doctor: true,
-      chart: false
-    });
-    const activeRange =
-      globalWindow?.AppModules?.doctor?.getActiveConsumerRange?.() || null;
-    if (!activeRange) {
-      globalWindow?.uiError?.(
-        'Für den Verlauf ist kein gültiger Zeitraum verfügbar.'
-      );
-      return;
-    }
-    globalWindow?.chartPanel?.show?.({ range: activeRange, metric: 'bp' });
-    await globalWindow?.requestUiRefresh?.({
-      reason: 'unlock:chart',
-      doctor: false,
-      chart: true
-    });
-    return;
-  }
-  if (target === 'export') {
-    await globalWindow?.setTab?.('doctor');
-    const exportFn = globalWindow?.AppModules?.doctor?.exportDoctorJson;
-    if (typeof exportFn === 'function') {
-      await exportFn();
-    }
+    await globalWindow?.AppModules?.doctor?.openConsumerPeriod?.(target);
     return;
   }
   await globalWindow?.setTab?.('doctor');
@@ -676,10 +738,11 @@ const createPasskeyWithFallback = async (options) => {
   }
 };
 
-const registerPasskey = async () => {
+const registerPasskey = async request => {
   try {
     const sessionUser = await getSessionUser();
-    if (!sessionUser?.id || !sessionUser?.email) {
+    if (pendingUnlock !== request) return false;
+    if (sessionUser?.id !== owner || !sessionUser?.email) {
       setLockMsg('Bitte zuerst bei Supabase anmelden.');
       showLoginOverlay();
       return false;
@@ -690,6 +753,7 @@ const registerPasskey = async () => {
       return false;
     }
     const uvPlatformAvailable = await isWebAuthnAvailable();
+    if (pendingUnlock !== request) return false;
     const residentKeyMode = uvPlatformAvailable ? 'required' : 'preferred';
     if (!uvPlatformAvailable) {
       diag.add?.('[guard] platform authenticator not available - using residentKey preferred');
@@ -709,31 +773,50 @@ const registerPasskey = async () => {
       residentKeyMode
     });
     if (!cred) throw new Error('Keine Antwort vom Authenticator.');
+    if (pendingUnlock !== request) return false;
     const idB64 = b64u.enc(cred.rawId);
     await putConf(LOCK_CRED_ID_KEY, idB64);
     await putConf(LOCK_ENABLED_KEY, true);
+    if (pendingUnlock !== request) return false;
     configureLockOverlay({
       hasPasskey: true,
       webAuthnAvailable: uvPlatformAvailable,
-      message: `Passkey eingerichtet - angemeldet als ${displayName}.`
+      message: 'Passkey eingerichtet.'
     });
     setLockMsg('Passkey eingerichtet.');
     return true;
   } catch (e) {
+    if (pendingUnlock !== request) return false;
     const errName = e?.name || '';
     if (errName === 'NotAllowedError') {
       setLockMsg('Passkey-Setup abgebrochen.');
     } else {
-      setLockMsg('Passkey-Setup fehlgeschlagen: ' + (e?.message || e));
+      setLockMsg('Passkey konnte nicht eingerichtet werden.');
     }
     return false;
   }
 };
 
 // SUBMODULE: unlockWithPasskey @internal - Entsperrung via WebAuthn
-const unlockWithPasskey = async () => {
+// One verifier per request, including the entire credential change it authorizes.
+const serializeUnlock = verify => async () => {
+  const request = pendingUnlock;
+  if (!request || request.verifying || request.settingUp) return false;
+  request.verifying = true;
+  try {
+    return await verify(request);
+  } catch {
+    if (pendingUnlock === request) setLockMsg('Entsperren fehlgeschlagen.');
+    return false;
+  } finally {
+    request.verifying = false;
+  }
+};
+
+const unlockWithPasskey = serializeUnlock(async request => {
   try {
     const credId = await getConf(LOCK_CRED_ID_KEY);
+    if (request !== pendingUnlock) return false;
     if (!credId) {
       setLockMsg('Noch kein Passkey eingerichtet.');
       return false;
@@ -741,6 +824,7 @@ const unlockWithPasskey = async () => {
     const challenge = u8(32);
     const publicKey = {
       challenge,
+      allowCredentials: [{ type: 'public-key', id: b64u.dec(credId) }],
       timeout: 60000,
       userVerification: 'required'
     };
@@ -748,40 +832,64 @@ const unlockWithPasskey = async () => {
     if (rpId) {
       publicKey.rpId = rpId;
     }
-    const assertion = await globalWindow?.navigator?.credentials?.get({ publicKey });
-    if (!assertion) throw new Error('Abgebrochen.');
+    const assertion = await globalWindow?.navigator?.credentials?.get({ publicKey, signal: request.controller.signal });
+    if (request !== pendingUnlock) return false;
+    if (!assertion || b64u.enc(assertion.rawId) !== credId) throw new Error('Abgebrochen.');
     await putConf(LOCK_LAST_OK_KEY, Date.now());
-    __doctorUnlocked = true;
-    lockUi(false);
-    try {
-      await resumeAfterUnlock();
-    } catch (_) {}
-    return true;
+    return completeUnlock(request);
   } catch (e) {
-    setLockMsg('Passkey fehlgeschlagen: ' + (e?.message || e));
+    if (request === pendingUnlock) setLockMsg('Passkey abgebrochen.');
     return false;
   }
-};
+});
 
 // SUBMODULE: setPinInteractive @internal - Interaktive PIN-Erstellung
-const setPinInteractive = async () => {
-  const pin = await promptForPin();
-  if (!pin) {
+const setPinInteractive = async request => {
+  const pin = await promptForPin(request);
+  if (!pin || pendingUnlock !== request) {
     return false;
   }
   const saltBytes = u8(16);
   const hash = await derivePinHash(pin, saltBytes, LOCK_PIN_DEFAULT_ITER);
+  if (pendingUnlock !== request) return false;
   await putConf(LOCK_PIN_KDF_KEY, hash);
   await putConf(LOCK_PIN_SALT_KEY, b64u.enc(saltBytes));
   await putConf(LOCK_PIN_ITER_KEY, LOCK_PIN_DEFAULT_ITER);
   await putConf(LOCK_PIN_HASH_KEY, null);
   await putConf(LOCK_ENABLED_KEY, true);
-  setLockMsg('PIN gesetzt');
+  if (pendingUnlock === request) setLockMsg('PIN gesetzt. Bitte mit der neuen PIN entsperren.');
   return true;
 };
 
+// Changing either method requires the existing unlock. Setup itself
+// never opens a protected panel or resumes the navigation request.
+async function runSetup(request) {
+  const setup = request.setup;
+  request.setup = null;
+  request.settingUp = true;
+  const input = document.getElementById('pinInput');
+  if (input) input.value = '';
+  try {
+    setLockMsg('');
+    if (await setup(request)) request.configured = true;
+  } catch {
+    if (request === pendingUnlock) invalidate();
+  } finally {
+    request.settingUp = false;
+  }
+}
+
+function requestSetup(setup) {
+  const request = pendingUnlock;
+  if (!request || request.verifying || request.settingUp || request.configured === undefined) return;
+  request.setup = setup;
+  if (!request.configured) return runSetup(request);
+  setLockMsg('Zum Ändern bitte zuerst mit bisheriger PIN oder Passkey bestätigen.');
+  document.getElementById('pinInput')?.focus();
+}
+
 // SUBMODULE: unlockWithPin @internal - Entsperrung via lokaler PIN
-const unlockWithPin = async () => {
+const unlockWithPin = serializeUnlock(async request => {
   const input = document.getElementById('pinInput');
   const pin = (input?.value || '').trim();
   if (!pin) {
@@ -825,6 +933,7 @@ const unlockWithPin = async () => {
       if (ok) {
         const saltBytes = u8(16);
         const newHash = await derivePinHash(pin, saltBytes, LOCK_PIN_DEFAULT_ITER);
+        if (request !== pendingUnlock) return false;
         await putConf(LOCK_PIN_KDF_KEY, newHash);
         await putConf(LOCK_PIN_SALT_KEY, b64u.enc(saltBytes));
         await putConf(LOCK_PIN_ITER_KEY, LOCK_PIN_DEFAULT_ITER);
@@ -837,6 +946,7 @@ const unlockWithPin = async () => {
       ok = false;
     }
   }
+  if (request !== pendingUnlock) return false;
   if (!ok) {
     if (!verificationError) {
       setLockMsg('PIN falsch.');
@@ -844,25 +954,24 @@ const unlockWithPin = async () => {
     return false;
   }
   await putConf(LOCK_LAST_OK_KEY, Date.now());
-  if (input) input.value = '';
-  __doctorUnlocked = true;
-  lockUi(false);
-  try {
-    await resumeAfterUnlock();
-  } catch (_) {}
-  return true;
-};
+  return completeUnlock(request);
+});
 
 // SUBMODULE: bindAppLockButtons @public - Initialisiert UI-Buttons und Events
 export function bindAppLockButtons() {
+  const hideEvents = () => {
+    if (pendingUnlock?.target === 'medical-events' || globalWindow?.AppModules?.medicalEvents?.active) invalidate();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hideEvents(); });
+  globalWindow?.addEventListener('pagehide', hideEvents);
   const btnPass = document.getElementById('unlockPasskeyBtn');
   const btnPin = document.getElementById('unlockPinBtn');
   const btnSetPass = document.getElementById('setupPasskeyBtn');
   const btnSetPin = document.getElementById('setPinBtn');
   if (btnPass) btnPass.addEventListener('click', unlockWithPasskey);
   if (btnPin) btnPin.addEventListener('click', unlockWithPin);
-  if (btnSetPass) btnSetPass.addEventListener('click', registerPasskey);
-  if (btnSetPin) btnSetPin.addEventListener('click', setPinInteractive);
+  if (btnSetPass) btnSetPass.addEventListener('click', () => requestSetup(registerPasskey));
+  if (btnSetPin) btnSetPin.addEventListener('click', () => requestSetup(setPinInteractive));
 
   const pinInput = document.getElementById('pinInput');
   if (pinInput) {
@@ -908,13 +1017,23 @@ export const authGuardState = {
   get doctorUnlocked() {
     return __doctorUnlocked;
   },
+  invalidate,
+  cancelHubRequest() { if (pendingUnlock?.hub) invalidate(); },
+  get owner() { return owner; },
+  remaining() { return Math.min(2147483647, Math.max(0, expires - Date.now())); },
+  allowsEvents(user) {
+    return !!owner && Date.now() < expires && user === owner && __doctorUnlocked && !supabaseState.configChanging &&
+      !document.hidden && !document.body.classList.contains('app-locked') &&
+      document.getElementById('loginOverlay')?.style.display !== 'flex';
+  },
   set doctorUnlocked(val) {
-    __doctorUnlocked = !!val;
+    if (!val) invalidate();
   },
   get pendingAfterUnlock() {
     return __pendingAfterUnlock;
   },
   set pendingAfterUnlock(val) {
+    if (pendingUnlock && val !== __pendingAfterUnlock) invalidate();
     __pendingAfterUnlock = val;
   }
 };

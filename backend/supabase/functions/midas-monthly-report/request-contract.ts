@@ -9,6 +9,8 @@ export type NormalizedRange = {
 export type RangeReportRequest = {
   range: NormalizedRange;
   reportAnchorTs: string;
+  requestId: string;
+  previous?: { id: string; generated: string | null } | null;
 };
 
 export class RequestContractError extends Error {
@@ -148,9 +150,24 @@ export const readRangeReportRequest = async (
     );
   }
 
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+  const previous = rawPayload.previous;
+  const requestId = rawPayload.request_id ?? crypto.randomUUID();
+  if (
+    typeof requestId !== "string" || !uuid.test(requestId) ||
+    (previous !== undefined && previous !== null &&
+      (!isRecord(previous) || typeof previous.id !== "string" ||
+        !uuid.test(previous.id) ||
+        !(previous.generated === null ||
+          typeof previous.generated === "string")))
+  ) {
+    throw new RequestContractError("Ungültige Berichtsversion.");
+  }
   const range = { from, to };
   return {
     range,
     reportAnchorTs: buildReportAnchorTs(range),
+    requestId,
+    previous: previous as RangeReportRequest["previous"],
   };
 };

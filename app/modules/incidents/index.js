@@ -75,6 +75,8 @@
   const state = {
     dayIso: null,
     medsOpenBySection: null,
+    bpSnapshotDay: null,
+    pendingBpSnapshot: null,
     bpMorning: false,
     bpEvening: false,
     sent: {
@@ -150,6 +152,8 @@
     state.dayIso = today;
     state.sent.medication = createMedicationSentState();
     state.sent.bp = null;
+    state.bpSnapshotDay = null;
+    state.pendingBpSnapshot = null;
     state.bpMorning = false;
     state.bpEvening = false;
     state.medsOpenBySection = null;
@@ -224,11 +228,14 @@
     try {
       const all = await global.getAllEntries();
       const dayIso = getDayIso();
+      if (state.bpSnapshotDay === dayIso) return;
       const todayEntries = Array.isArray(all)
         ? all.filter((entry) => entry?.date === dayIso)
         : [];
-      state.bpMorning = todayEntries.some((entry) => entry?.context === 'Morgen');
-      state.bpEvening = todayEntries.some((entry) => entry?.context === 'Abend');
+      const measured = ctx => todayEntries.some(entry => entry.context === ctx &&
+        entry.sys != null && entry.dia != null && !entry.hiddenParts?.bp);
+      state.bpMorning = measured('Morgen');
+      state.bpEvening = measured('Abend');
     } catch (_) {
       // silent
     }
@@ -269,6 +276,7 @@
       if (global.navigator?.serviceWorker?.getRegistration) {
         const reg = await global.navigator.serviceWorker.getRegistration();
         if (reg?.showNotification) {
+          if (type === 'bp_evening' && (dayIso !== getDayIso() || !shouldPushBp())) return false;
           await reg.showNotification(payload.title, payload);
           return true;
         }
@@ -277,6 +285,7 @@
       // fallback to Notification API
     }
     if ('Notification' in global && global.Notification?.permission === 'granted') {
+      if (type === 'bp_evening' && (dayIso !== getDayIso() || !shouldPushBp())) return false;
       try {
         new global.Notification(payload.title, payload);
         return true;
@@ -288,7 +297,8 @@
   };
 
   const shouldPushBp = () => {
-    if (!state.bpMorning || state.bpEvening) return false;
+    // A failed or superseded read cannot prove that the evening is missing.
+    if (state.pendingBpSnapshot || !state.bpMorning || state.bpEvening) return false;
     const now = Date.now();
     return now >= getLocalCutoff(BP_PUSH_HOUR);
   };
@@ -327,6 +337,7 @@
       }
       return !!pushModule.shouldSuppressLocalPushes?.();
     })();
+    if (type === 'bp_evening' && (day !== getDayIso() || !shouldPushBp())) return false;
     if (shouldSuppress) {
       bucket[bucketKey] = day;
       if (appModules.config?.LOG_HUB_DEBUG) {
@@ -432,6 +443,8 @@
     const ctx = detail.context;
     const dayIso = detail.dayIso || detail.date;
     if (dayIso && dayIso !== getDayIso()) return;
+    updateDayState();
+    state.pendingBpSnapshot?.add(ctx);
     if (ctx === 'M') state.bpMorning = true;
     if (ctx === 'A') state.bpEvening = true;
     evaluateIncidents({ reason: 'bp:changed' });
@@ -455,6 +468,18 @@
   appModules.incidents = Object.assign(appModules.incidents || {}, {
     init,
     refresh: evaluateIncidents,
+    beginBpSnapshot(day) {
+      updateDayState();
+      const saved = new Set();
+      state.pendingBpSnapshot = saved;
+      return rows => {
+        if (state.pendingBpSnapshot !== saved || day !== getDayIso()) return;
+        state.pendingBpSnapshot = null;
+        state.bpSnapshotDay = day;
+        state.bpMorning = saved.has('M') || rows.some(row => row.day === day && row.ctx === 'Morgen');
+        state.bpEvening = saved.has('A') || rows.some(row => row.day === day && row.ctx === 'Abend');
+      };
+    },
   });
 
   const bootFlow = appModules.bootFlow || global.AppModules?.bootFlow || null;

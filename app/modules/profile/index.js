@@ -75,6 +75,7 @@
   };
 
   let refs = null;
+  let labRefresh = 0;
 
   const sanitize = (val) => (val == null ? '' : String(val).trim());
   const todayIso = () => {
@@ -471,11 +472,13 @@
     return payload;
   };
 
-  const syncProfile = async ({ reason = 'manual' } = {}) => {
+  const syncProfile = async ({ reason = 'manual', current = null } = {}) => {
     if (state.syncing) return state.syncPromise;
     const refsOk = ensureRefs();
     if (!refsOk) return null;
     await ensureLocalDb(reason);
+    if (state.syncing) return state.syncPromise;
+    if (current && !current()) return;
     state.syncing = true;
     state.syncStatus = PROFILE_SYNC_STATUS.loading;
     setFormDisabled(true);
@@ -508,15 +511,27 @@
         } catch (labErr) {
           diag?.add?.(`[profile] loadLatestLabSnapshot failed: ${labErr?.message || labErr}`);
         }
+        if (current && !current()) return;
         state.latestLab = latestLab;
         const profileData = data ? { ...data } : null;
         if (profileData) {
           profileData.ckd_stage = getDerivedCkdStage();
         }
-        state.medicationSummary = await fetchMedicationSummary();
+        const medication = await fetchMedicationSummary();
+        if (current && !current()) return;
+        state.medicationSummary = medication;
         state.data = applyMedicationProjection(profileData);
         state.syncStatus = profileData ? PROFILE_SYNC_STATUS.ready : PROFILE_SYNC_STATUS.empty;
-        fillForm(state.data);
+        if (current) {
+          // A correction must not overwrite an unfinished profile form.
+          renderMedicationField();
+          updateCkdBadge();
+          for (const [ref, key] of [['proteinMin', 'protein_target_min'], ['proteinMax', 'protein_target_max'],
+            ['proteinDoctorMin', 'protein_doctor_min'], ['proteinDoctorMax', 'protein_doctor_max']]) {
+            if (refs[ref]?.readOnly) refs[ref].value = state.data?.[key] ?? '';
+          }
+          if (refs.proteinFactor) refs.proteinFactor.value = formatFactor(state.data?.protein_factor_current);
+        } else fillForm(state.data);
         renderOverview();
         notifyChange('sync');
         log?.(`sync ok reason=${reason}`);
@@ -531,11 +546,17 @@
             errorCode: err?.code || 'profile_sync_failed'
           };
           state.data = applyMedicationProjection(state.data);
-          fillForm(state.data);
+          if (current) renderMedicationField();
+          else fillForm(state.data);
           renderOverview();
           notifyChange('sync-error');
         }
       } finally {
+        if (current && !current() && state.syncStatus === PROFILE_SYNC_STATUS.loading) {
+          state.syncStatus = PROFILE_SYNC_STATUS.error;
+          state.medicationSummary = { ...state.medicationSummary, status: MEDICATION_STATUS.error };
+          renderMedicationField();
+        }
         state.syncing = false;
         state.syncPromise = null;
         setFormDisabled(false);
@@ -641,6 +662,23 @@
   appModules.profile = {
     init,
     sync: syncProfile,
+    async refreshLab(current) {
+      const request = ++labRefresh;
+      if (state.syncing) await state.syncPromise;
+      if (!current() || request !== labRefresh) return;
+      let snapshot = null;
+      try {
+        snapshot = await getSupabaseApi().loadLatestLabSnapshot();
+      } finally {
+        if (current() && request === labRefresh) {
+          state.latestLab = snapshot;
+          if (state.data) state.data.ckd_stage = getDerivedCkdStage();
+          updateCkdBadge();
+          renderOverview();
+          notifyChange('lab-correction');
+        }
+      }
+    },
     getData: getProfileDataSnapshot,
     getSyncStatus: getProfileSyncStatus
   };

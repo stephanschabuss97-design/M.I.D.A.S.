@@ -1705,7 +1705,8 @@
     operation,
     validateResult,
     mutation = false,
-    successContractCode = null
+    successContractCode = null,
+    current = null
   ) {
     const mutationState = mutation ? 'not_applied' : undefined;
     const supabaseApi = getSupabaseApi();
@@ -1767,14 +1768,18 @@
     try {
       response = await fetchWithAuth(
         (headers) => {
+          if (mutation && (requestDispatched || (current && !current()))) throw new Error('Closed');
           requestDispatched = true;
           return root.fetch(rpcUrl.toString(), {
             method: 'POST',
             headers: makeJsonHeaders(headers),
-            body: requestBody
+            body: requestBody,
+            redirect: 'error'
           });
         },
-        { tag: `activity-v2:${functionName}`, maxAttempts: 2 }
+        mutation
+          ? { tag: `activity-v2:${functionName}`, requestUrl: rpcUrl.toString(), maxAttempts: 0, retry401: false }
+          : { tag: `activity-v2:${functionName}`, maxAttempts: 2 }
       );
     } catch (error) {
       const status = Number(error?.status ?? error?.response?.status);
@@ -2062,7 +2067,7 @@
     );
   }
 
-  async function replaceSession(optionsValue) {
+  async function replaceSession(optionsValue, current = null) {
     let request;
     try {
       request = normalizeReplaceOptions(optionsValue);
@@ -2086,11 +2091,11 @@
       },
       'replaceSession',
       (value) => validateReplaceResult(value, request),
-      true
+      true, null, current
     );
   }
 
-  async function deleteSession(optionsValue) {
+  async function deleteSession(optionsValue, current = null) {
     let request;
     try {
       request = normalizeDeleteOptions(optionsValue);
@@ -2113,7 +2118,7 @@
       },
       'deleteSession',
       (value) => validateDeleteResult(value, request),
-      true
+      true, null, current
     );
   }
 

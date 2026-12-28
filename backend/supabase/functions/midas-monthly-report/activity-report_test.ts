@@ -245,6 +245,16 @@ Deno.test("T-ACT-R11-06 legacy snapshots remain untouched while R13 activates th
   const before = clone(legacy);
   assertEquals(legacy, before);
   assert(productIndex.includes('from "./activity-report.ts"'));
-  assert(productIndex.includes('from "../_shared/activity-consumer-runtime.ts"'));
-  assert(productIndex.includes("createActivityConsumerRuntime"));
+  assert(productIndex.includes('client.rpc("read_report_sources"'));
+  const sql = Deno.readTextFileSync(
+    new URL("../../../../sql/33_Report_Snapshot.sql", import.meta.url),
+  );
+  assert(
+    sql.includes("activity := public.activity_consumer_snapshot(p_from,p_to)"),
+  );
+  assert(sql.includes("stable security invoker"));
+  const source = Deno.readTextFileSync(
+    new URL("./report-sources.ts", import.meta.url),
+  );
+  assert(source.includes("validateActivitySnapshot(x.activity, today)"));
 });

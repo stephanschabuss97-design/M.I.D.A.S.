@@ -1,0 +1,125 @@
+.hub-quickbar-btn[data-hub-module="medical-events"] img {
+  vertical-align: middle;
+  margin: -4px 1px 0 -4px;
+}
+
+#hubEventsPanel {
+  width: min(740px, 94vw);
+  height: min(86dvh, 880px);
+  padding: clamp(16px, 3vw, 32px);
+  --event-gold: #ffd26b;
+  --event-line: rgba(192, 202, 242, .16);
+}
+
+#hubEventsPanel.is-visible { display: flex; }
+#hubEventsPanel [hidden] { display: none; }
+#hubEventsPanel .hub-panel-scroll { min-width: 0; padding: 0 5px 14px 2px; scroll-padding-top: 78px; }
+#hubEventsPanel :focus-visible { outline: 2px solid #b0b3ff; outline-offset: 2px; }
+#hubEventsPanel :is(p, h3, fieldset, ol) { margin: 0; padding: 0; border: 0; min-width: 0; }
+#hubEventsPanel p, #hubEventsPanel label > span {
+  font-size: .88rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+#hubEventsPanel input:not([type="radio"]) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-top: 6px;
+  font-size: 16px;
+  color-scheme: dark;
+}
+#hubEventsPanel .event-editor { display: grid; gap: 14px; }
+#hubEventsPanel .event-editor > label,
+#hubEventsPanel .event-dates label { font-size: .9rem; }
+#hubEventsPanel .event-dates label > span { font-size: .82rem; font-weight: 400; }
+.event-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.event-dates label { min-width: 0; }
+#hubEventsPanel :is(#event-purpose, #event-duration) { margin-top: -7px; }
+.event-rating legend { padding: 0 0 8px; }
+.event-rating > div { display: grid; gap: 6px; grid-template-columns: repeat(5, 1fr); }
+.event-rating label { position: relative; }
+.event-rating input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+#hubEventsPanel .event-rating span {
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  font-size: 1rem;
+  color: inherit;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--event-line);
+  border-radius: 9px;
+  min-height: 44px;
+}
+#hubEventsPanel .event-rating label:nth-child(n+4) span { color: var(--event-gold); border-color: #79643d; }
+#hubEventsPanel .event-rating input:checked + span { background: var(--color-accent); color: white; }
+#hubEventsPanel .event-rating label:nth-child(n+4) input:checked + span { background: var(--event-gold); color: #201807; }
+.event-rating input:focus-visible + span { outline: 2px solid white; outline-offset: 2px; }
+#hubEventsPanel .btn { min-height: 44px; height: auto; padding: 7px 14px; }
+.event-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+#hubEventsPanel .event-heading { border-top: 1px solid var(--event-line); padding-top: 18px; margin-top: 18px; }
+#hubEventsPanel #event-load:not(:empty), #hubEventsPanel #event-status:not(:empty) { margin: 12px 0; color: inherit; }
+
+@media (max-width: 530px) {
+  #hubEventsPanel .event-actions .btn { flex: 1 1 auto; padding-inline: 8px; width: auto; }
+  #hubEventsPanel .event-actions:has(#event-cancel:not([hidden])) { flex-wrap: nowrap; }
+  #hubEventsPanel .event-actions:has(#event-cancel:not([hidden])) .btn { font-size: .9rem; }
+  #hubEventsPanel .event-actions .btn:only-child { width: 100%; }
+  #hubEventsPanel .hub-panel-header { margin-bottom: 10px; }
+  #hubEventsPanel .event-dates { gap: 7px; }
+  #hubEventsPanel input[type="date"] { padding-inline: 5px; }
+}
+
+#event-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--event-line);
+}
+.event-entry { min-width: 0; flex: 1 1 270px; }
+.event-time {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--color-text-muted);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+.event-time span { display: flex; align-items: center; gap: 6px; }
+.event-time span::before {
+  content: "";
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+}
+.ongoing .event-time span { color: #99caff; }
+.ongoing .event-time span::before { background: currentColor; }
+#hubEventsPanel strong { display: block; overflow-wrap: anywhere; font-size: 1.07rem; margin: 5px 0; }
+#hubEventsPanel .planned p { color: var(--event-gold); }
+#hubEventsPanel #event-list .event-actions { flex: 1 0 auto; }
+#event-list[inert] .event-actions { opacity: .48; }
+#hubEventsPanel #event-status:focus { outline: none; }
+#hubEventsPanel #event-list .btn { font-size: .92rem; }
+#hubEventsPanel #event-more { width: 100%; margin-top: 12px; }
+#hubEventsPanel dialog {
+  width: min(410px, 94vw);
+  color: inherit;
+  background: var(--color-surface-card);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--event-line);
+  padding: 20px;
+}
+#hubEventsPanel dialog::backdrop { background: rgba(3, 5, 10, .78); }
+#hubEventsPanel dialog p { margin: 12px 0; }
+
+@media (max-width: 355px) {
+  #hubEventsPanel { padding-inline: 12px; }
+  #hubEventsPanel .event-dates input { font-size: 15px; }
+  #hubEventsPanel .event-time { font-size: .79rem; }
+}

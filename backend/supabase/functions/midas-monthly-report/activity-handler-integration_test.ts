@@ -175,26 +175,42 @@ Deno.test("T-ACT-R13-04 real verified Monthly handler reads one RLS snapshot bef
           app_metadata: {},
           user_metadata: {},
         };
-      } else if (url.pathname === "/rest/v1/rpc/activity_consumer_snapshot") {
+      } else if (url.pathname === "/rest/v1/rpc/read_report_sources") {
         assertEquals(req.headers.get("apikey"), publicKey);
         assertEquals(req.headers.get("authorization"), `Bearer ${token}`);
         const args = await req.json();
         assertEquals(args, { p_from: range.from, p_to: range.to });
-        result = fixture.snapshot;
+        result = {
+          period: { from: range.from, to: range.to },
+          as_of: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Vienna" })
+            .format(new Date()),
+          digest: "1".repeat(64),
+          profile: null,
+          bp: [],
+          body: [],
+          labs: [],
+          events: [],
+          medications: [],
+          trends: [],
+          activity: fixture.snapshot,
+        };
+      } else if (url.pathname === "/rest/v1/rpc/replace_range_report") {
+        assertEquals(req.headers.get("apikey"), publicKey);
+        assertEquals(req.headers.get("authorization"), "Bearer " + token);
+        const args = await req.json();
+        assertEquals(args.p_payload.activity_series, []);
+        assertEquals(args.p_previous, null);
+        result = {
+          id: "fixture-report",
+          day: range.to,
+          ts: range.to + "T12:00:00Z",
+        };
       } else {
         assertEquals(req.headers.get("apikey"), secretKey);
         assert(!url.pathname.includes("v_events_activity"));
-        if (req.method === "POST") {
+        {
+          assertEquals(req.method, "GET");
           assertEquals(url.pathname, "/rest/v1/health_events");
-          const row = await req.json();
-          assertEquals(row.user_id, owner);
-          result = {
-            id: "fixture-report",
-            ts: row.ts,
-            day: range.to,
-            payload: row.payload,
-          };
-        } else {
           assertEquals(url.searchParams.get("user_id"), `eq.${owner}`);
           result = req.headers.get("accept")?.includes("object+json")
             ? null
@@ -218,8 +234,8 @@ Deno.test("T-ACT-R13-04 real verified Monthly handler reads one RLS snapshot bef
     );
     assertEquals(response.status, 200);
     assertEquals(calls[0], "GET /auth/v1/user");
-    const rpc = "POST /rest/v1/rpc/activity_consumer_snapshot",
-      write = "POST /rest/v1/health_events";
+    const rpc = "POST /rest/v1/rpc/read_report_sources",
+      write = "POST /rest/v1/rpc/replace_range_report";
     assertEquals(calls.filter((call) => call === rpc).length, 1);
     assertEquals(calls.filter((call) => call === write).length, 1);
     assert(calls.indexOf(rpc) < calls.indexOf(write));
@@ -315,10 +331,7 @@ Deno.test("T-ACT-R13-04 snapshot and projection errors occur before every reposi
 });
 
 Deno.test("T-ACT-R13-04 keeps stored reports outside normal explicit lifecycle untouched", () => {
-  assert(
-    !/update\([\s\S]{0,120}range_report/.test(
-      productSource.slice(0, productSource.indexOf("const reportRepository")),
-    ),
-  );
+  assert(!/\.(update|upsert|insert)\(/.test(productSource));
+  assertEquals(productSource.match(/rpc\("replace_range_report"/g)?.length, 1);
   assert(!/delete\(|delete\s+from|migration/i.test(productSource));
 });

@@ -16,9 +16,9 @@
  */
 
 // SUBMODULE: imports @internal - Supabase Client und Header-Cache-Funktionen
-import { ensureSupabaseClient, readSupabaseConfiguration } from './client.js?v=34';
+import { ensureSupabaseClient, readSupabaseConfiguration } from './client.js?v=37';
 import { isUsableSession } from './public-key.js?v=34';
-import { supabaseState, cacheHeaders, clearHeaderCache } from './state.js?v=34';
+import { supabaseState, cacheHeaders, clearHeaderCache } from './state.js?v=37';
 
 // SUBMODULE: globals @internal - Diagnostik-Objekt und globale Handles
 const globalWindow = typeof window !== 'undefined' ? window : undefined;
@@ -122,6 +122,8 @@ export async function withRetry(fn, { tries = 3, base = 300 } = {}) {
 }
 
 const headerContexts = new WeakMap();
+export const headerExpiry = headers => headerContexts.get(headers)?.expires ?? 0;
+export const headerUser = headers => headerContexts.get(headers)?.user ?? null;
 const boundedAuth = async (operation, timeoutMs) => {
   let timer;
   try { return await Promise.race([operation(), new Promise((_, reject) => {
@@ -149,7 +151,7 @@ export async function getSessionHeaders({ forceRefresh = false, expectedBase = n
         (expectedBase !== null && current.base !== expectedBase)) return null;
     const headers = Object.freeze({ 'Content-Type': 'application/json', apikey: current.key,
       Authorization: `Bearer ${session.access_token}`, Prefer: 'return=representation' });
-    headerContexts.set(headers, { client, generation, headerGeneration, identity: current.identity, token: session.access_token });
+    headerContexts.set(headers, { user: session.user.id, expires: session.expires_at * 1000, client, generation, headerGeneration, identity: current.identity, token: session.access_token });
     cacheHeaders(headers);
     return headers;
   } catch (_) { return null; }
@@ -161,7 +163,7 @@ export async function isHeaderContextCurrent(headers) {
       previous.headerGeneration !== supabaseState.headerGeneration) return false;
   const current = await getSessionHeaders();
   const next = current && headerContexts.get(current);
-  return !!next && previous.identity === next.identity && previous.client === next.client &&
+  return !!next && previous.user === next.user && previous.identity === next.identity && previous.client === next.client &&
     previous.generation === next.generation && previous.headerGeneration === next.headerGeneration && previous.token === next.token;
 }
 
@@ -197,7 +199,14 @@ export async function fetchWithAuth(makeRequest, { tag = '', retry401 = true, ma
     try { expectedBase = new URL(String(requestUrl)).origin; } catch (_) { throw authFailure('auth-request-url-invalid'); }
   }
   while (true) {
-    const headers = await getSessionHeaders({ forceRefresh, expectedBase }); forceRefresh = false;
+    const generation = supabaseState.headerGeneration;
+    const headers = await getSessionHeaders({ forceRefresh, expectedBase });
+    // A listener can also supersede the session during header acquisition.
+    // Reject this attempt without sending. A forced refresh changes generation itself.
+    if (!headers && !forceRefresh && generation !== supabaseState.headerGeneration) {
+      throw await authContextChanged();
+    }
+    forceRefresh = false;
     if (!headers) throw authFailure();
     const label = tag || 'request', start = Date.now();
     logRequestStart(label);

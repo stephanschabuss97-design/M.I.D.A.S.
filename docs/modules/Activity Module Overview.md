@@ -1,5 +1,15 @@
 ﻿# Activity Module - Functional Overview
 
+## Arztbericht im lokalen Webstand v38
+
+[SQL33](../../sql/33_Report_Snapshot.sql) ruft den SQL26-Snapshot unter
+Nutzerrechten innerhalb der gemeinsamen Lesesicht ab. Die Edge Function
+validiert die vollständige Struktur vor dem Ersatz. Für die Standprüfung
+zählen Tag, Quelle und Dauer aller Einheiten einschließlich Mehrfachvorkommen.
+Übungsdetails, Satzdaten und Trainingsnotizen gehören nicht in die
+[Berichtszusammenfassung](Reports%20Module%20Overview.md). V3 und der
+Coaching-Export behalten ihre eigenen Verträge.
+
 ## R15 — abgeschlossener Vorlagenimport (2026-10-04)
 
 R15 ist DONE. S5 LOCAL und S6 sind abgeschlossen; Root-SW/Assetkette v32
@@ -203,9 +213,9 @@ Related docs:
 | `sql/24_Activity_V2_Coaching_Export_Rollback.sql` | Separater owner-gateter exakter Rollback nur für die R10-Exportfunction |
 | `sql/tests/24_Activity_V2_Coaching_Export_fixture.sql` | Guarded PostgreSQL-17-Fixture für Exportvertrag, Security, Caps, Snapshotraces und Rollback |
 | `app/modules/vitals-stack/activity/v2/activity-consumer.js` | Reiner R11-V1-/V2-Consumervertrag mit Range-, Aggregations-, Sortier- und Validierungslogik |
-| `app/modules/vitals-stack/activity/v2/activity-consumer-data-access.js` | Unverdrahteter R11-Single-RPC-Loader mit Auth-Retry, Sanitization und Stale-Fencing |
-| `app/modules/doctor-stack/doctor/activity-consumer-view.js` | Unverdrahteter report-first Doctor-Drilldown für ruhige Activity-Zusammenfassungen |
-| `app/modules/doctor-stack/doctor/health-export-v3.js` | Unverdrahteter, strikt versionierter Health Export V3 mit Activity-Consumer-Snapshot |
+| `app/modules/vitals-stack/activity/v2/activity-consumer-data-access.js` | Gemeinsamer Snapshot-Loader mit Auth-Retry, Sanitization und Stale-Fencing |
+| `app/modules/doctor-stack/doctor/activity-consumer-view.js` | Darstellung der V1-/V2-Einheiten in den Einzelwerten |
+| `app/modules/doctor-stack/doctor/health-export-v3.js` | Strikt versionierter Health Export V3 mit Activity-Consumer-Snapshot |
 | `backend/supabase/functions/midas-monthly-report/activity-consumer.ts` | Isolierter requestlokaler R11-Edge-Loader; noch nicht vom Produkt-Handler importiert |
 | `backend/supabase/functions/midas-monthly-report/activity-report.ts` | Isolierter kompakter Activity-Untervertrag für künftige Range-Berichte |
 | `sql/25_Activity_Consumer_Compatibility.sql` | Produktiv installierte additive read-only R11-Snapshotfunction mit exakten Guards und ACLs |
@@ -986,10 +996,27 @@ bewiesen, aber bis R13 vollständig unreferenziert und ohne Runtimewirkung.
 - Android-E2E bleibt gemäß Ownerentscheidung `DEFERRED / NOT PASS`.
 - Doku aktuell (Spec + Overview).
 
+## Einzelwerte im lokalen Webstand v36
+
+Die Arztansicht sucht je Quelle den nächsten belegten Tag und liest über
+SQL26 disjunkte Wiener Fenster von höchstens 60 Tagen. Ein Mengenlimit
+verkleinert das Fenster. Bleibt der Fehler für einen Tag bestehen, zeigt die
+Ansicht einen erneuten Versuch an. Dieselbe UUID in V1 und V2 bezeichnet zwei
+verschiedene Einträge. Keine Teilsummen und keine Tageslöschung.
+Der V3-Export nutzt einen vollständigen Snapshot der gewählten Periode.
+V1 lässt sich nach Bestätigung gezielt über SQL31 löschen. Die bestehende
+V2-Historie öffnet die konkrete Sitzung anhand ihrer ID auch außerhalb
+der ersten Seite. Ein offener oder wiederherstellbarer Entwurf bleibt
+erhalten und kann den Übergang sperren. R9 übernimmt Replace und Delete
+über SQL23. Keine automatische Wiederholung nach Transport- oder
+Authfehlern. Erst abgleichen, dann gegebenenfalls bewusst erneut handeln.
+„Zurück zu Einzelwerten“ lädt die besuchten Seiten erneut und führt
+zur selben Karte oder ihrem Nachbarn. Sperren schließt die Historie.
+
 ## Aktuelle lokale Prüfwerkzeuge nach Repositorybereinigung
 
 Die read-only Guards werden mit `--current` ausgeführt. Sie binden den
-akzeptierten R15-/v34-/D32-D33-Repostand und erhalten die früheren Modi als
+Stand aus `tools/activity-current-sources.mjs` mit Basiscommit und expliziten Prüfsummen für das v36-Delta und erhalten die früheren Modi als
 historische Orakel. Eine neue Produktänderung invalidiert diese Baseline;
 sie darf nicht durch blindes Rehashen oder Abschwächen der Prüfungen angepasst
 werden. Der gezielte aktuelle Tooltest deckt Positiv- und Negativfälle ab.

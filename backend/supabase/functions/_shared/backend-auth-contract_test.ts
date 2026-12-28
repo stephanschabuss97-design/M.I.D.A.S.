@@ -170,34 +170,44 @@ const transport = (
           500,
         );
       }
-      if (url.pathname === "/rest/v1/rpc/activity_consumer_snapshot") {
+      if (url.pathname === "/rest/v1/rpc/read_report_sources") {
         equal(req.headers.get("apikey"), PUBLIC);
         equal(req.headers.get("authorization"), `Bearer ${TOKEN}`);
         const args = body as { p_from: string; p_to: string };
         assert(!Object.hasOwn(args, "p_owner"));
-        return json(
-          aggregateActivityUnits([], {
+        return json({
+          period: { from: args.p_from, to: args.p_to },
+          as_of: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Vienna" })
+            .format(new Date()),
+          digest: "1".repeat(64),
+          profile: null,
+          bp: [],
+          body: [],
+          labs: [],
+          events: [],
+          medications: [],
+          trends: [],
+          activity: aggregateActivityUnits([], {
             from: args.p_from,
             to: args.p_to,
             inclusive_days: 1,
           }, "2026-10-08"),
-        );
+        });
+      }
+      if (url.pathname === "/rest/v1/rpc/replace_range_report") {
+        equal(req.headers.get("apikey"), PUBLIC);
+        equal(req.headers.get("authorization"), "Bearer " + TOKEN);
+        return json({
+          id: "fixture-report",
+          day: "2026-08-01",
+          ts: "2026-08-01T12:00:00Z",
+        });
       }
       equal(req.headers.get("apikey"), INTERNAL);
       if (req.method === "GET" || req.method === "PATCH") {
         equal(url.searchParams.get("user_id"), `eq.${OWNER}`);
       }
-      if (url.pathname === "/rest/v1/health_events" && req.method === "POST") {
-        const row = body as Record<string, unknown>;
-        equal(row.user_id, OWNER);
-        return json({
-          id: "fixture-report",
-          day: "2026-08-01",
-          ts: row.ts,
-          payload: row.payload,
-          created_at: "2026-08-01T12:00:00Z",
-        }, 201);
-      }
+
       if (req.headers.get("accept")?.includes("object+json")) return json(null);
       return json([]);
     }
@@ -302,13 +312,11 @@ for (const entry of inputs) {
       if (entry.name === "monthly") {
         equal(body.report.day, "2026-08-01");
         assert(
-          spy.calls.some((c) =>
-            c.url.includes("/rpc/activity_consumer_snapshot")
-          ),
+          spy.calls.some((c) => c.url.includes("/rpc/read_report_sources")),
         );
         equal(
           spy.calls.filter((c) =>
-            c.method === "POST" && c.url.includes("/health_events")
+            c.method === "POST" && c.url.includes("/rpc/replace_range_report")
           ).length,
           1,
         );
@@ -360,7 +368,9 @@ Deno.test("SUPA-L2 Monthly invalid internal map stops before data; data failure 
   try {
     equal((await monthly(reader())(request(inputs[4].body()))).status, 500);
     equal(
-      spy.calls.filter((c) => c.method !== "GET" && !c.url.includes("/rpc/"))
+      spy.calls.filter((c) =>
+        c.method !== "GET" && !c.url.includes("/rpc/read_report_sources")
+      )
         .length,
       0,
     );

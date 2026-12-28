@@ -147,7 +147,7 @@ async function assertLoadError(promise, code) {
   });
 }
 
-test('T-ACT-R11-08 registers only the frozen R13 product V3 API', () => {
+test('T-ACT-R11-08 registers only the frozen R13 product V3 API', async () => {
   const { api } = loadApi();
   assert.deepEqual(Reflect.ownKeys(api), [
     'schemaVersion', 'validateV2', 'build', 'validateV3', 'createLoader',
@@ -155,7 +155,8 @@ test('T-ACT-R11-08 registers only the frozen R13 product V3 API', () => {
   ]);
   assert.equal(api.schemaVersion, 'midas.health-export.v3');
   assert.equal(Object.isFrozen(api), true);
-  assert.equal(hash(doctorSource), '3505237e84f22f24b787c621213dbe7776fa163d069b7c4bc3bd79e01784616e');
+  const { web } = await import('../../../../tools/activity-current-sources.mjs');
+  assert.equal(hash(doctorSource.replace(/\r\n/g, '\n')), web['app/modules/doctor-stack/doctor/index.js']);
   assert.match(doctorSource, /healthExportV3/);
   assert.match(indexSource, /health-export-v3/);
 });

@@ -19,11 +19,13 @@
     }[ch] || ch));
 
   const formatReportDateTime = (iso) => {
-    if (!iso) return '-';
+    if (typeof iso !== 'string' || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(iso)
+        || !isValidIsoDay(iso.slice(0, 10))) return '-';
     try {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return '-';
       return d.toLocaleString('de-AT', {
+        timeZone: 'Europe/Vienna',
         day: '2-digit',
         month: '2-digit',
         year: 'numeric',
@@ -78,12 +80,87 @@
     return flags.filter((flag) => typeof flag === 'string' && flag.trim());
   };
 
-  const pickReportGeneratedAtRaw = (report) => report?.reportGeneratedAt
+  const pickReportSortTime = (report) => report?.reportGeneratedAt
     || report?.payload?.generated_at
     || report?.reportCreatedAt
     || report?.payload?.created_at
     || report?.ts
     || '';
+
+  const dayLabel = day => day.split('-').reverse().join('.');
+  const generatedLabel = report => {
+    const date = formatReportDateTime(report.payload?.generated_at ?? report.reportGeneratedAt);
+    return date === '-' ? 'Erstellungszeit unbekannt' : 'Erstellt am ' + date + ' Uhr (Wien)';
+  };
+
+  function renderSnapshot(report) {
+    const { period, meta, lab_series, body_series } = report.payload;
+    const { document: doc, activity: a } = meta;
+    const e = escapeAttr;
+    const day = value => e(dayLabel(value));
+    const time = formatReportDateTime(report.payload.generated_at);
+    const count = (n, one, many) => e(n) + ' ' + (n === 1 ? one : many);
+    const line = (label, value) => `<div class="line"><b>${e(label)}</b><span>${e(value)}</span></div>`;
+    const dates = doc.labDays;
+    const stage = meta.lab?.latest?.ckd_stage;
+    const labs = !dates.length ? 'Keine Labordaten im Zeitraum.' : `
+      ${lab_series.length > 2 ? 'Letzte zwei von ' : ''}${count(lab_series.length, 'Kontrolle', 'Kontrollen')} im Berichtszeitraum</p>
+      ${doc.labRows.length ? `<table><thead><tr><th>Messwert</th>${dates.map(d => `<th>${day(d)}</th>`).join('')}</tr></thead>
+      <tbody>${doc.labRows.map(([name, unit, ...values]) =>
+        `<tr><td>${e(name)} <small>${e(unit)}</small></td>${values.map(v => `<td>${e(v)}</td>`).join('')}</tr>`
+      ).join('')}</tbody></table>` : '<p class="detail">Keine Messwerte erfasst.</p>'}
+      <p class="foot">${doc.labRows.some(row => row.includes('–')) ? '– nicht erfasst ' : ''}
+      ${stage ? `<span>CKD-Stadium am ${day(dates.at(-1))} eingetragen als ${e(stage)}</span>` : ''}`;
+    const pressure = doc.windows.map(w => `<div class="bpRow">
+      <div><b>${e(w.label)}</b><small>ab ${day(w.from)}</small></div>
+      ${w.count ? `<div>${e(w.count)} an ${count(w.days, 'Tag', 'Tagen')}<small>${e(w.contexts)}</small></div>
+      <strong>${Math.round(w.avg_sys)}/${Math.round(w.avg_dia)}</strong>
+      <span data-label="Syst.">${e(w.min_sys)}–${e(w.max_sys)}</span>
+      <span data-label="Diast.">${e(w.min_dia)}–${e(w.max_dia)}</span>
+      <span data-label="Ø MAP">${e(w.map_avg)}</span>
+      <span data-label="Ø Pulsdruck">${Math.round(w.pulse_avg)}</span>` : '<div>Keine Messungen</div>'}
+    </div>`).join('');
+    const events = doc.events.length ? `<ol>${doc.events.map(([when, title]) =>
+      `<li><small>${e(when)}</small><bdi>${e(title)}</bdi></li>`).join('')}</ol>` :
+      '<p class="detail">Keine für den Bericht ausgewählten Ereignisse dokumentiert.</p>';
+    const active = a.unit_count ? `${count(a.unit_count, 'Einheit', 'Einheiten')} an ${count(a.active_day_count, 'Tag', 'Tagen')} · zuletzt am ${day(a.last_day)}</p>
+      <p class="detail">${e(String(a.active_days_per_week).replace('.', ','))} aktive Tage pro Woche · ${e(a.total_duration_min)} Min gesamt<br>
+      Durchschnittlich ${e(a.average_duration_min)} Min pro Einheit` : 'Keine Einträge im Zeitraum.';
+    return `<article class="range-document">
+      <div class="head"><div><p class="eyebrow">Arztbericht · ${count((Date.parse(period.to) - Date.parse(period.from)) / 86400000 + 1, 'Tag', 'Tage')}</p>
+        <h2>${day(period.from)} – ${day(period.to)}</h2>
+        <p class="ident"><b>${e(doc.patient[0])}</b>${doc.patient.length > 1 ? '<i> · </i>' + e(doc.patient.slice(1).join(' · ')) : ''}</p>
+      </div><div class="stamp">${time === '-' ? 'Erstellungszeit unbekannt' :
+        `<div class="eyebrow">Erstellt · Wiener Zeit</div><b>${e(time)} Uhr</b>`}</div></div>
+      <div class="state unknown" role="status">Aktualität nicht geprüft</div>
+      <div class="columns">
+        <section class="lab"><h3>Labor und Nierenfunktion</h3><p class="sub">${labs}</p></section>
+        <section class="ev"><h3>Erkrankungen und Verletzungen <span>Eigenangaben</span></h3>
+          <p class="sub">Persönlich ausgewählt · Originalwortlaut</p>
+          ${doc.events.length > 6 ? '<button class="btn ghost skip" type="button">Weiter zum Blutdruck ↓</button>' : ''}
+          ${events}</section>
+      </div>
+      <section class="bp"><h3>Blutdruck <span class="label">Alle Druckwerte in mmHg</span></h3>
+        <p class="sub">Mittelwerte aus einzelnen Messungen. Die Zeiträume enden am ${day(period.to)} und überschneiden sich.</p>
+        <div class="data"><div class="bpRow"><div>Zeitraum</div><div>Messungen</div><div>Ø Blutdruck</div><div>Systolisch</div><div>Diastolisch</div><div>Ø MAP</div><div>Ø Pulsdruck</div></div>${pressure}</div>
+        <p class="foot">Die Spannen zeigen Einzelgrenzen, keine Messpaare. MAP = mittlerer arterieller Druck.</p>
+        ${reportFlags(report).map(text => `<p class="foot">Automatischer Hinweis · ${e(text)}</p>`).join('')}
+      </section>
+      <div class="columns">
+        <section><h3>Medikation bei Erstellung</h3><p class="sub">Hinterlegter Plan am ${day(doc.as_of)} · keine Einnahmebestätigung</p>
+          ${doc.medications.map(([name, plan]) => line(name, plan)).join('') || '<p class="detail">Keine aktiven Medikamente hinterlegt.</p>'}</section>
+        <section><h3>Körperwerte</h3><p class="sub">${count(body_series.length, 'Eintrag', 'Einträge')} im Berichtszeitraum</p>
+          ${doc.bodyRows.map(([label, value, span, derived]) => line(label, value) +
+            `<p class="foot">${e([span, derived].filter(Boolean).join(' · '))}</p>`).join('')}</section>
+        <section><h3>Aktivität</h3><p class="detail">${active}</p></section>
+        <section><h3>Trendpilot</h3><p class="sub">Automatische Hinweise mit überlappendem Zeitfenster</p>
+          ${doc.trends.map(([label, severity, window]) => `<p class="detail"><b>${e(label)}</b> · ${e(severity)}</p><p class="foot">${e(window)} · gespeicherter Hinweis</p>`).join('') ||
+            '<p class="detail">Keine Warnungen oder kritischen Hinweise im Zeitraum.</p>'}</section>
+      </div>
+      <p class="end">Grundlage sind die in MIDAS dokumentierten Angaben. Die medizinische Beurteilung liegt beim Arzt.</p>
+    </article>`;
+  }
+
 
   const renderPrimaryRangeReport = (panel, report) => {
     if (!panel) return;
@@ -93,7 +170,17 @@
     }
     const periodFrom = report.period?.from || report.payload?.period?.from || '';
     const periodTo = report.period?.to || report.payload?.period?.to || '';
-    const createdLabel = formatReportDateTime(pickReportGeneratedAtRaw(report));
+    if (report.payload?.meta?.document?.version === 1) {
+      panel.innerHTML = renderSnapshot(report);
+      panel.querySelector('.ev .skip')?.addEventListener('click', () => {
+        const heading = panel.querySelector('.bp h3');
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'center' });
+      });
+      return;
+    }
+    const createdLabel = generatedLabel(report);
     const summaryText = (report.summary || '').trim();
     const flags = reportFlags(report);
     const flagHtml = flags
@@ -104,13 +191,13 @@
       : '';
 
     panel.innerHTML = `
-<article class="doctor-primary-report-document" data-report-id="${escapeAttr(report.id || '')}">
+<article class="doctor-primary-report-document">
   <div class="doctor-report-head">
     <div class="doctor-report-period">
       <strong>Arzt-Bericht</strong>
       <span>Zeitraum: ${escapeAttr(periodFrom || '-')} bis ${escapeAttr(periodTo || '-')}</span>
     </div>
-    <div class="doctor-report-meta">Erstellt ${escapeAttr(createdLabel)}</div>
+    <div class="doctor-report-meta">${escapeAttr(createdLabel)} · Aktualität nicht geprüft</div>
   </div>
   ${summaryHtml}
   <div class="doctor-report-body">${formatReportNarrative(report.text)}</div>
@@ -171,7 +258,7 @@
   };
 
   const parseReportGeneratedAt = (report) => {
-    const value = pickReportGeneratedAtRaw(report);
+    const value = pickReportSortTime(report);
     const timestamp = Date.parse(value);
     return Number.isFinite(timestamp) ? timestamp : null;
   };
@@ -238,7 +325,7 @@
     return null;
   };
 
-  const loadLatestRangeReport = async ({ now = new Date(), pageSize = REPORT_PAGE_SIZE } = {}) => {
+  const loadLatestRangeReport = async ({ now = new Date(), scope, pageSize = REPORT_PAGE_SIZE } = {}) => {
     const fetcher = resolveRangeReportFetcher();
     if (typeof fetcher !== 'function') {
       throw new Error('range report fetcher missing');
@@ -250,12 +337,14 @@
     const candidates = [];
     let offset = 0;
     let discardedCount = 0;
+    let replacementKey = null;
     let rowsRead = 0;
     let pagesRead = 0;
     let previousPageSignature = null;
 
     while (pagesRead < MAX_REPORT_PAGES) {
       const page = await fetcher({
+        scope,
         subtype: 'range_report',
         order: 'day.desc,ts.desc,id.desc',
         limit: safePageSize,
@@ -280,6 +369,13 @@
           candidates.push(report);
         } else {
           discardedCount += 1;
+          // Only the singleton's comparison key may leave the invalid path.
+          const generated = report?.payload?.generated_at ?? null;
+          if (rowsRead === 1 && report?.payload?.subtype === 'range_report' &&
+              typeof report.id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(report.id) &&
+              (generated === null || typeof generated === 'string')) {
+            replacementKey = { id: report.id, generated };
+          }
         }
       });
 
@@ -294,6 +390,7 @@
         return {
           status: latest ? 'success' : rowsRead ? 'invalid' : 'empty',
           report: latest,
+          ...(rowsRead === 1 && sourceExhausted && replacementKey ? { replacementKey } : {}),
           discardedCount,
           rowsRead,
           pagesRead,
@@ -336,7 +433,7 @@
     }
     let result;
     try {
-      result = await generator({ from, to });
+      result = await generator({ ...options, from, to });
     } catch (err) {
       if (typeof logError === 'function') {
         logError('doctor report edge call failed', err);

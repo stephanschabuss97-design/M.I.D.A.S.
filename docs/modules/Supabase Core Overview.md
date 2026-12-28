@@ -1,5 +1,52 @@
 # Supabase Core - Functional Overview
 
+## Geschützter Arztbericht ab lokalem Webstand v38
+
+`api/system-comments.js` liest die Berichtseiten mit Limit und Offset,
+`api/reports.js` trennt Erzeugung über Edge und Standprüfung über
+`check_range_report`. Beide Pfade prüfen Owner und Sitzung bis zum
+Antwortende. Kein Redirect, HTTP-Cache oder automatischer Zweitversuch.
+Bei verlorenem Ergebnis erst anhand der Auftrags-ID nachlesen.
+[SQL33 und Aktivierungsfolge](../../sql/HOW_TO.md#arztbericht-im-lokalen-webstand-v38)
+ergänzen die bestehenden Owner-Verträge.
+
+## Ereigniszugriff im lokalen Webstand v37
+
+Der Supabase-Einstieg bündelt `api/medical-events.js` mit dem gemeinsamen
+Auth- und HTTP-Pfad. `fetchWithAuth` verwendet aktuelle Sitzungsheader.
+Ereignis-RPCs prüfen den Owner vor dem POST und die Freigabe nach dem Lesen
+der Antwort. Keine Weiterleitung, kein Cache und kein zweiter Versand bei
+401 oder Timeout. Die [SQL32-Verträge](Medical%20Events%20Module%20Overview.md)
+trennen das Rücklesen vom einzelnen Schreibversuch. Geänderte Importe
+wechseln gemeinsam mit dem Root-Worker auf v37.
+
+## Lokaler Webstand v36 · Arztansicht
+
+Die PWA lädt den angepassten Auth- und API-Importgraph unter v36.
+Unveränderte Abhängigkeiten behalten ihre bisherigen URLs. Die
+Cachegeneration v36 ersetzt v35 beim aktivierten Update. Die Grenzen
+für das Caching sensibler Antworten bleiben unverändert.
+
+`sbSelect` erhält wiederholte Filter wie beide Grenzen von day.
+`readDayGroups` liest absteigend nach Datum und UUID, prüft den
+Fortschritt und schließt die letzte Tagesgruppe vor der Fortsetzung ab.
+Der erste Eintrag eines älteren Tages oder eine leere Folgeantwort
+bestätigt die Seitengrenze. Authentifizierung und RLS bleiben maßgeblich.
+
+`correctHealthEvent` ruft [SQL31](../../sql/31_Single_Event.sql) mit
+dem Originalstand im POST-Body auf. Ein Schreibversuch pro Bestätigung,
+auch bei 401. Nachlesen ist erlaubt. Ein verlorenes Ergebnis bleibt
+unklar, bis es belegt ist. Versionswerte enthalten Gesundheitsdaten
+und dürfen weder in URLs noch in Logs erscheinen.
+
+`reconcileEntry` sperrt vor der Mutation den betroffenen Anteil in
+IndexedDB. Eine direkte Zuordnung mit neuer bestätigter Version kann
+die Kopie aktualisieren. Bei unklarer Zuordnung oder Löschung bleibt
+der Anteil ausgeblendet. Andere Anteile bleiben erhalten. Beide lokalen
+Lesepfade beachten die Sperre. Vor dem Versand ausstehender Einträge
+prüft `pushPendingToRemote` nach Auth erneut Remote-ID, Sperre und
+Ereignisinhalt. Eine Teilansicht wird nie als neuer Eintrag versandt.
+
 ## Supabase-Modernisierung — dokumentierter Stand D32/D33
 
 Backend/Web wurde unter D32 ausgerollt und unter D33 nach normaler

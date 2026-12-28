@@ -5,14 +5,14 @@ import path from 'node:path';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// Current checks are bound to the accepted R15/D32-D33 source, not inferred
-// from the source under test. Historical branches below retain their baseline.
-const CURRENT_BASELINE = 'c2e147ef046764d5428f16b71332d4e4d1965356';
+import { baseline as CURRENT_BASELINE, web, verifyWeb } from './activity-current-sources.mjs';
+
 const currentArgs = process.argv.slice(2);
 const currentMode = currentArgs[0] === '--current';
 let sourceRoot = repoRoot;
 const currentReads = new Set();
 const currentTestExceptions = [
+  'app/modules/doctor-stack/doctor/health-export-v3.contract.test.js',
   'app/modules/vitals-stack/activity/v2/isolation.contract.test.js',
   'app/modules/vitals-stack/activity/v2/activity-consumer-final.contract.test.js'
 ];
@@ -54,6 +54,7 @@ const currentGit = (args) => execFileSync('git', args, {
 const currentScope = [
   'app', 'assets', 'public', 'android', 'backend', 'sql', '.github',
   'index.html', 'service-worker.js',
+  ...Object.keys(web).map(file => ':(exclude)' + file),
   ...currentTestExceptions.map((file) => `:(exclude)${file}`),
   ':(exclude)sql/HOW_TO.md'
 ];
@@ -64,7 +65,9 @@ const assertCurrentProtected = () => {
   }
 };
 const assertCurrentSources = () => {
+  verifyWeb(read);
   for (const file of currentReads) {
+    if (Object.hasOwn(web, file)) continue;
     if (currentTestExceptions.includes(file) || file === 'sql/HOW_TO.md' ||
       !/^(?:app|assets|public|android|backend|sql|\.github)\//.test(file) &&
       !['index.html', 'service-worker.js'].includes(file)) continue;
@@ -85,14 +88,14 @@ const currentCaptureVersions = Object.freeze({
   'app/modules/vitals-stack/activity/v2/session-commit.js': '30',
   'app/modules/vitals-stack/activity/v2/session-canonicalization.js': '24',
   'app/modules/vitals-stack/activity/v2/activity-coaching-export.js': '30',
-  'app/modules/vitals-stack/activity/v2/data-access.js': '30',
+  'app/modules/vitals-stack/activity/v2/data-access.js': '36',
   'app/modules/vitals-stack/activity/v2/session-shell.js': '31',
   'app/modules/vitals-stack/activity/v2/session-correction.js': '30',
-  'app/modules/vitals-stack/activity/v2/session-history.js': '30',
-  'app/modules/vitals-stack/activity/v2/session-history-shell.js': '30',
+  'app/modules/vitals-stack/activity/v2/session-history.js': '36',
+  'app/modules/vitals-stack/activity/v2/session-history-shell.js': '36',
   'app/modules/vitals-stack/activity/v2/activity-coaching-export-controller.js': '30',
   'app/modules/vitals-stack/activity/v2/activity-coaching-export-shell.js': '30',
-  'app/modules/vitals-stack/activity/v2/activity-product-controller.js': '32',
+  'app/modules/vitals-stack/activity/v2/activity-product-controller.js': '36',
 });
 
 const fail = (code) => {
@@ -115,7 +118,8 @@ const falseFunctions = functionFlags
   .sort();
 requireCondition(
   JSON.stringify(falseFunctions) === JSON.stringify(currentMode ? [
-    'midas-incident-push', 'midas-protein-targets', 'midas-trendpilot'
+    'midas-incident-push', 'midas-incidents-scheduler', 'midas-protein-scheduler',
+    'midas-protein-targets', 'midas-trendpilot', 'midas-trendpilot-scheduler'
   ] : ['midas-protein-targets', 'midas-trendpilot']),
   'VERIFY_JWT_FALSE_SCOPE'
 );
@@ -139,7 +143,25 @@ const workflowContracts = Object.freeze([
   }
 ]);
 
-for (const contract of workflowContracts) {
+// The three GitHub workflows were retired before EEB. Check the actual
+// replacement callers, including the outgoing header, not their incoming auth.
+const schedulers = currentMode ? [
+  'backend/supabase/functions/midas-protein-scheduler/index.ts',
+  'backend/supabase/functions/midas-trendpilot-scheduler/index.ts',
+  'backend/supabase/functions/midas-incidents-scheduler/index.ts'
+].map(file => {
+  const source = read(file);
+  const fixedOrigin = currentGit(['show', CURRENT_BASELINE + ':' + file]).split(/\r?\n/)[0];
+  requireCondition(/^const ORIGIN = "https:\/\/[a-z0-9-]+\.supabase\.co";$/.test(fixedOrigin)
+    && source.split(/\r?\n/)[0] === fixedOrigin, 'SCHEDULER_ORIGIN');
+  // Only the exact existing deployment origin above is accounted for.
+  return source.slice(fixedOrigin.length);
+}) : [];
+for (const source of schedulers) {
+  requireCondition(source.includes('headers: { "content-type": "application/json", apikey: key }')
+    && !/SUPABASE_SERVICE_ROLE_KEY/.test(source), 'SCHEDULER_OUTBOUND_AUTH');
+}
+for (const contract of currentMode ? [] : workflowContracts) {
   const source = read(contract.path);
   requireCondition(source.includes(`cron: "${contract.cron}"`), 'WORKFLOW_CRON');
   requireCondition(/^  workflow_dispatch:\s*$/m.test(source), 'WORKFLOW_DISPATCH');
@@ -177,10 +199,11 @@ for (const contract of workflowContracts) {
 const productOrder = Object.freeze([
   'app/modules/vitals-stack/activity/v2/activity-consumer.js',
   'app/modules/vitals-stack/activity/v2/activity-consumer-data-access.js',
-  'app/modules/doctor-stack/doctor/activity-consumer-view.js',
+  'app/modules/doctor-stack/doctor/activity-consumer-view.js' + (currentMode ? '?v=36' : ''),
   'app/modules/doctor-stack/doctor/health-export-v3.js',
-  'app/modules/doctor-stack/reports/index.js',
-  'app/modules/doctor-stack/doctor/index.js'
+  'app/modules/doctor-stack/reports/index.js' + (currentMode ? '?v=38' : ''),
+  ...(currentMode ? ['app/modules/doctor-stack/doctor/corrections.js?v=36'] : []),
+  'app/modules/doctor-stack/doctor/index.js' + (currentMode ? '?v=38' : '')
 ]);
 const captureOrder = Object.freeze([
   'app/modules/vitals-stack/activity/v2/semantics.js',
@@ -232,9 +255,9 @@ if (productMode === 'final') {
     lastIndexPosition = indexPosition;
     lastWorkerPosition = workerPosition;
   }
-  requireCondition((currentMode ? /const CACHE_VERSION = 'v34'/ : /const CACHE_VERSION = 'v24'/).test(worker), 'WORKER_VERSION');
+  requireCondition((currentMode ? /const CACHE_VERSION = 'v38'/ : /const CACHE_VERSION = 'v24'/).test(worker), 'WORKER_VERSION');
   productReadLoads = productOrder.length;
-  cacheVersion = currentMode ? 34 : 24;
+  cacheVersion = currentMode ? 38 : 24;
 } else {
   requireCondition(/const CACHE_VERSION = 'v6'/.test(worker), 'WORKER_VERSION');
 }
@@ -260,7 +283,7 @@ for (const relativePath of effectiveCaptureOrder) {
   lastCaptureWorkerPosition = workerPosition;
 }
 requireCondition(
-  lastCaptureIndexPosition < index.indexOf(currentMode ? 'src="app/supabase/index.js?v=34"' : 'src="app/supabase/index.js?v=24"'),
+  lastCaptureIndexPosition < index.indexOf(currentMode ? 'src="app/supabase/index.js?v=38"' : 'src="app/supabase/index.js?v=24"'),
   'R14_CAPTURE_BEFORE_SUPABASE'
 );
 
@@ -344,7 +367,7 @@ requireCondition(
 
 const secretScanSources = [
   config,
-  ...workflowContracts.map((contract) => read(contract.path)),
+  ...(currentMode ? schedulers : workflowContracts.map((contract) => read(contract.path))),
   edgeSources,
   index,
   worker,
@@ -366,7 +389,7 @@ requireCondition(secretMaterial === 0, 'SECRET_MATERIAL');
 if (currentMode) assertCurrentSources();
 
 process.stdout.write(
-  `PASS verify_jwt_false=${currentMode ? 3 : 2} monthly_true=1 workflows=2 apikey_only=2 ` +
+  `PASS verify_jwt_false=${currentMode ? 6 : 2} monthly_true=1 workflows=${currentMode ? 0 : 2} apikey_only=${currentMode ? 3 : 2} ` +
   `product_mode=${productMode} product_read_loads=${productReadLoads} ` +
   `cache_version=${cacheVersion} r14_capture_loads=${effectiveCaptureOrder.length} ` +
   'secret_material=0 productive_dml=0 sql_union=1 trend_state_acl=select_only ' +

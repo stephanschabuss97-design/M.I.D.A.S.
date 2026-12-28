@@ -121,6 +121,14 @@ erhalten.
 
 ### Added
 
+- Im lokalen Webstand v37 öffnet das goldene Pflaster im Hub und in der
+  Quickbar den geschützten Bereich „Ereignisse“. Erkrankungen und
+  Verletzungen lassen sich rückwirkend eintragen, offen lassen, später
+  abschließen, korrigieren oder einzeln löschen. Der Verlauf zeigt, welche
+  Einträge du mit Relevanz 4 oder 5 für passende Arztberichte vorgemerkt hast.
+  Änderungen werden erst im nächsten bewusst erstellten Bericht sichtbar.
+  Voraussetzung für den Betrieb ist [SQL32](sql/HOW_TO.md#medizinische-ereignisse-im-lokalen-webstand-v37).
+
 - R15 ergänzt den geprüften Vorlagenimport neben Export: Eine vollständig
   gültige JSON-Datei startet direkt die normale Trainingssession. Ein letzter
   Plan bleibt getrennt von Recovery lokal wiederverwendbar; Ist-Leistungsfelder
@@ -193,6 +201,23 @@ erhalten.
   read-only MCP-Consumer.
 
 ### Changed
+
+- **Arztbericht im lokalen Webstand v38.** Der Bericht zeigt Zeitraum,
+  tatsächliche Erstellung und Ergebnis des letzten Datenvergleichs getrennt.
+  Du siehst Laborwerte mit Datum, Blutdruckfenster mit Messabdeckung,
+  den datierten Medikationsplan und deine eigenen Erkrankungen und
+  Verletzungen mit persönlicher Relevanz 4 oder 5. Der bisherige Bericht
+  bleibt bis zum erfolgreichen bestätigten Ersatz lesbar. Health Export V3
+  bleibt unverändert. [Betrieb und Rückweg](sql/HOW_TO.md#arztbericht-im-lokalen-webstand-v38).
+
+- **Arztansicht · Einzelwerte (W1, lokal)** – Ältere Werte lassen sich
+  ohne Datumswahl durchblättern und direkt an der Karte korrigieren oder
+  einzeln löschen. Morgenwert, Abendwert und Tagesnotiz bleiben getrennt.
+  Laborwerte behalten ihre Einheiten. Bei Training öffnet sich die
+  gewählte V2-Sitzung, bei V1 ist nur die gezielte Löschung möglich.
+  Nach der Rückkehr bleibt die Leseposition erhalten. Verlauf und
+  JSON-Export haben eine eigene Zeitraumwahl. Ein gespeicherter
+  Arztbericht berücksichtigt Korrekturen erst bei der Neuerstellung.
 
 - Roadmap-/Evidence-/Review-/Handoff-Regeln sind im gemeinsamen BLUEPRINT-Kern
   harmonisiert und modellneutral; AGENTS bindet direkt diesen Kern und die

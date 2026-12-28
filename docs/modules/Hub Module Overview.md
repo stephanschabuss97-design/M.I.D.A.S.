@@ -60,9 +60,14 @@ Related docs:
 ### 3.1 Initialisierung
 
 - Hub initialisiert Carousel, Panels, Quickbar, Dashboard-Reveal und den Voice-Adapter.
-- Carousel und Quickbar verwenden dieselbe produktive Reihenfolge:
-  `assistant-voice`, `intake`, `vitals`, `training`, `appointments`,
-  `assistant-text`, `doctor`, `chart`, `profile`.
+- Im lokalen v37 führt `medical-events` in beiden Zugängen unmittelbar vor
+  `doctor` zum [Ereignisverlauf](Medical%20Events%20Module%20Overview.md).
+  Die Karussellsteuerung ordnet nach `CAROUSEL_MODULES`, die Quickbar nach
+  `index.html`. Beide verwenden das goldene Pflaster `Medical_events.svg`.
+- `unlockPanel` prüft die aktuelle Absicht nach dem Entsperren. Nur der Hub
+  öffnet sein Ziel. Das interne `openPanel` prüft zusätzlich Modul und
+  Ownerfreigabe. Schließen räumt Ereignisse sofort und gibt beim regulären
+  Rückweg den Fokus an den auslösenden Einstieg zurück.
 - `training` öffnet das eigenständige Training-Panel; der Hub orchestriert nur
   und die Activity-V2-Produktcomposition besitzt die Writerlogik.
 - `assistant-voice` ist nicht mehr immer sichtbar, sondern haengt am Assistant-Surface-Vertrag.

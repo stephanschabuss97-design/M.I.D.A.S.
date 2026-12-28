@@ -7,6 +7,112 @@ status: draft
 
 Explain how SQL scripts in `sql/` are structured, how to run them safely, and how to add new module scripts in a consistent style.
 
+## Arztbericht im lokalen Webstand v38
+
+### Gemeinsame Aktivierung von EEB
+
+Nur für einen separat freigegebenen Rollout. Vor jedem Schritt Ziel,
+Iststand und Rückweg belegen. [SQL-Cutover](../docs/qa/runbooks/supabase-sql-cutover.md)
+und [Recovery](../docs/qa/runbooks/midas-minimal-recovery.md) beachten.
+
+1. Tatsächlich aktiven Webstand samt Worker, Edge-Version, Rechte,
+   Ablage der Schlüssel und wiederherstellbare Datenbasis sichern.
+   Abweichungen zur geprüften Fassung, Namenskollisionen, unbekannte
+   Rechte oder mehrere Bereichsberichte zuerst klären. Kein pauschales
+   Wiederholen bereits installierter Skripte und kein Löschen von Duplikaten.
+   Vor dem Generatorwechsel laufende Schreibvorgänge beenden und
+   parallele Altgeneratoren ausschließen.
+2. Voraussetzungen der Einzelmodule einschließlich SQL19-Singleton und
+   SQL26-Aktivitätsleser prüfen. In dieser Reihenfolge jeweils nur fehlende
+   geprüfte Änderungen anwenden und Rechte sowie RLS nach jedem Schritt
+   abgleichen. [SQL31](#einzelwerte-im-lokalen-webstand-v36) für Korrekturen,
+   [SQL32](#medizinische-ereignisse-im-lokalen-webstand-v37) für Ereignisse,
+   dann [SQL33](33_Report_Snapshot.sql) einmalig für den Bericht.
+3. SQL33 legt drei Funktionen mit Aufruferrechten an. Für API-Rollen nur
+   EXECUTE für `authenticated`. Nicht anonyme Sitzung und eigener Owner
+   erforderlich. Kein Zugriff für anon oder service_role auf diese RPCs.
+   PostgREST-Sichtbarkeit und die exakten Signaturen prüfen. Keine Migration
+   bestehender Berichte. [SQL33-Probe](tests/33_Report_Snapshot.sql)
+   ausschließlich isoliert mit synthetischen Daten.
+4. [Edge](../backend/README.md#arztbericht-im-lokalen-webstand-v38)
+   mit unverändertem Auth-Vertrag bereitstellen. Erst bei kompatiblem
+   Leser und Generator das vollständige Webpaket samt Root-Worker
+   aktivieren. Vor Freigabe den aktiven Cache `midas-shell-v38`, die
+   gebundenen URLs, geschützten Einstieg und lesbaren Altbestand prüfen.
+   Ein produktiver Ersatz ist eine eigene ausdrückliche Entscheidung.
+
+### Daten und Konkurrenz
+
+| RPC | Vertrag |
+| --- | --- |
+| `read_report_sources(date,date)` | STABLE, eine Lesesicht für alle Quellen. SQL32 vollständig mit Cursor und Anzahl, SQL26 mit vollständigem Activity-Vertrag. SHA-256 über die geordnete fachliche Projektion. |
+| `check_range_report(uuid,text,uuid)` | Bericht, Generationswert und Auftrag abgleichen. Bei anderer Identität neu lesen. Bei Übereinstimmung Datenbasis des gespeicherten Zeitraums vergleichen. |
+| `replace_range_report(uuid,text,jsonb)` | Transaktionssperre je Owner, bestehende Zeile sperren, Vorgänger, Digest und Wiener Stichtag prüfen. Genau ein Insert oder Update. Bei Konflikt PT409 ohne automatischen zweiten Write. |
+
+Ein SHA-256-Vergleich erkennt Unterschiede der ausgewählten Eingaben zum
+Prüfzeitpunkt. Er ist kein Änderungsprotokoll. Numerisch gleiche Dezimalwerte
+bleiben gleich. Einzelne Zeitstempel oder geladene UI-Seiten reichen nicht.
+
+### Rückweg
+
+Bei Abweichung die nächste Stufe sperren. Berichtswrites anhalten, vorheriges
+kompatibles Webpaket samt Worker wieder aktivieren, alte Tabs und noch aktive
+Worker berücksichtigen. Dann den passenden vorherigen Handler einsetzen.
+Nur wenn kein abhängiger Client oder Handler mehr aktiv ist,
+[SQL33 zurückbauen](33_Report_Snapshot_Rollback.sql). Das Skript entfernt
+nur die drei Funktionen, keine Tabelle und keine gespeicherten Inhalte.
+Bleiben W1 und W2 aktiv, bleiben SQL31 und SQL32 erhalten. Bei vollständigem
+Rückbau erst alle Consumer lösen, dann SQL32 vor SQL31 zurücknehmen.
+Zugriffe und erhaltene Daten nachprüfen. Ein älterer Leser kann neuen
+Berichtstext anzeigen, aber keine neue Standprüfung garantieren.
+
+## Medizinische Ereignisse im lokalen Webstand v37
+
+1. [SQL32](32_Medical_Events.sql) setzt die Supabase-Rollen, `auth.uid()`,
+   `auth.jwt()` und `gen_random_uuid()` voraus. Vor einer gesondert
+   freigegebenen Anwendung Ziel, Owner, bestehende Objekte, Rechte und
+   Wiederherstellbarkeit prüfen. Nur auf freiem Ziel oder nach geprüftem
+   Zugriffsrückbau anwenden. Ein aktiver Wiederholungslauf bricht ab.
+2. Vor dem Webwechsel Tabelle, Index, Owner-Policy und beide RPCs prüfen.
+   Nur `authenticated` erhält SELECT und EXECUTE. Beide RPCs verlangen
+   einen nicht anonymen Owner. Kein direktes DML für API-Rollen. Der
+   [Lese- und Schreibvertrag](../docs/modules/Medical%20Events%20Module%20Overview.md)
+   bindet SQL32 an v37. Auch nach späteren Grants die Grenzen prüfen.
+3. [SQL-Test](tests/32_Medical_Events.sql) ausschließlich in einer leeren,
+   isolierten Testdatenbank mit synthetischen Claims. Rechte, Negativfälle,
+   REST-Konkurrenz und Erhalt einer Testzeile beim Rückweg getrennt prüfen.
+4. Zum [Rückbau](32_Medical_Events_Rollback.sql) zuerst den konsistenten
+   vorherigen Webstand samt Worker herstellen und aktive Zugriffe beenden.
+   Der Rückbau entzieht Rechte, entfernt RPCs und Policy und lässt RLS,
+   Tabelle, Index und Daten bestehen. Vor erneuter Anwendung Markierung
+   `MIDAS SQL32 access suspended`, Schema, Index und Bestand unabhängig
+   abgleichen. Die Markierung allein belegt keine Schemaidentität.
+
+[RB-006](../docs/qa/runbooks/midas-minimal-recovery.md) sieht allgemeine
+Schema- und Datendumps vor. Ein Berichtsextrakt ersetzt diese nicht.
+Der lokale SQL-Rückweg belegt keine Wiederherstellung aus einem Backup.
+
+## Einzelwerte im lokalen Webstand v36
+
+1. Vor [SQL31](31_Single_Event.sql) das Schema und die Validierung aus
+   SQL01/04/11/13, die eigenen Zeilenrichtlinien aus SQL06 und die
+   `health_events`-Rechte aus SQL16 prüfen. Die Funktion wird neu angelegt.
+   Bei Namenskollision anhalten. Der lokale Nachweis erteilt keine
+   Freigabe für eine produktive Änderung.
+2. `correct_health_event` läuft mit Aufruferrechten unter RLS und leerem
+   Suchpfad. Nur `authenticated` mit eigener UID und nicht anonymer Sitzung
+   darf sie aufrufen. Sie vergleicht ID, Wiener Tag, Typ und BP-Kontext
+   unter Zeilensperre. Update und Delete benötigen den unveränderten
+   Versionswert aus dem Read. Dieser enthält den ursprünglichen Payload
+   und gehört ausschließlich in den geschützten Request-Body.
+3. Die [SQL-Probe](tests/31_Single_Event.sql) nur in isolierter Test-DB
+   mit synthetischen Rollen und aktiven Policies ausführen. Für Konkurrenz
+   und das anschließende Rücklesen zusätzlich HCR-042 verwenden. Direkte
+   Tabellenrechte anderer Clients ändern sich durch SQL31 nicht.
+4. Für den [Rückbau](31_Single_Event_Rollback.sql) zuerst den abhängigen
+   Webstand samt Worker zurücknehmen. Der Rückbau entfernt nur die
+   Funktion. Bereits korrigierte oder gelöschte Werte stellt er nicht wieder her.
+
 ## Produktiver Incidents-Zeitgeber
 
 [`28_Incidents_Push_Scheduler.sql`](28_Incidents_Push_Scheduler.sql) wurde

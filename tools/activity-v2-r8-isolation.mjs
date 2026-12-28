@@ -6,14 +6,14 @@ import path from 'node:path';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// Current checks are bound to the accepted R15/D32-D33 source, not inferred
-// from the source under test. Historical branches below retain their baseline.
-const CURRENT_BASELINE = 'c2e147ef046764d5428f16b71332d4e4d1965356';
+import { baseline as CURRENT_BASELINE, web, verifyWeb } from './activity-current-sources.mjs';
+
 const currentArgs = process.argv.slice(2);
 const currentMode = currentArgs[0] === '--current';
 let sourceRoot = repoRoot;
 const currentReads = new Set();
 const currentTestExceptions = [
+  'app/modules/doctor-stack/doctor/health-export-v3.contract.test.js',
   'app/modules/vitals-stack/activity/v2/isolation.contract.test.js',
   'app/modules/vitals-stack/activity/v2/activity-consumer-final.contract.test.js'
 ];
@@ -55,6 +55,7 @@ const currentGit = (args) => execFileSync('git', args, {
 const currentScope = [
   'app', 'assets', 'public', 'android', 'backend', 'sql', '.github',
   'index.html', 'service-worker.js',
+  ...Object.keys(web).map(file => ':(exclude)' + file),
   ...currentTestExceptions.map((file) => `:(exclude)${file}`),
   ':(exclude)sql/HOW_TO.md'
 ];
@@ -65,7 +66,9 @@ const assertCurrentProtected = () => {
   }
 };
 const assertCurrentSources = () => {
+  verifyWeb(read);
   for (const file of currentReads) {
+    if (Object.hasOwn(web, file)) continue;
     if (currentTestExceptions.includes(file) || file === 'sql/HOW_TO.md' ||
       !/^(?:app|assets|public|android|backend|sql|\.github)\//.test(file) &&
       !['index.html', 'service-worker.js'].includes(file)) continue;
@@ -86,14 +89,14 @@ const currentCaptureVersions = Object.freeze({
   'app/modules/vitals-stack/activity/v2/session-commit.js': '30',
   'app/modules/vitals-stack/activity/v2/session-canonicalization.js': '24',
   'app/modules/vitals-stack/activity/v2/activity-coaching-export.js': '30',
-  'app/modules/vitals-stack/activity/v2/data-access.js': '30',
+  'app/modules/vitals-stack/activity/v2/data-access.js': '36',
   'app/modules/vitals-stack/activity/v2/session-shell.js': '31',
   'app/modules/vitals-stack/activity/v2/session-correction.js': '30',
-  'app/modules/vitals-stack/activity/v2/session-history.js': '30',
-  'app/modules/vitals-stack/activity/v2/session-history-shell.js': '30',
+  'app/modules/vitals-stack/activity/v2/session-history.js': '36',
+  'app/modules/vitals-stack/activity/v2/session-history-shell.js': '36',
   'app/modules/vitals-stack/activity/v2/activity-coaching-export-controller.js': '30',
   'app/modules/vitals-stack/activity/v2/activity-coaching-export-shell.js': '30',
-  'app/modules/vitals-stack/activity/v2/activity-product-controller.js': '32',
+  'app/modules/vitals-stack/activity/v2/activity-product-controller.js': '36',
 });
 
 const fail = (code) => {
@@ -309,14 +312,18 @@ requireCondition(
 if (c4Mode) {
   assertProtectedChanges(r10NegativeOracleProtectedPaths, 'C4_NEGATIVE_ORACLE_DIFF');
 } else {
+  // Only the current Protein consumer is bound by verifyWeb instead of HEAD.
+  const protectedOracles = currentMode
+    ? [...r10NegativeOracleProtectedPaths, ':(exclude)app/modules/vitals-stack/protein/index.js']
+    : r10NegativeOracleProtectedPaths;
   requireCondition(
-    git(['diff', '--name-only', 'HEAD', '--', ...r10NegativeOracleProtectedPaths]) === '',
+    git(['diff', '--name-only', 'HEAD', '--', ...protectedOracles]) === '',
     'R10_NEGATIVE_ORACLE_DIFF'
   );
   requireCondition(
     git([
       'status', '--porcelain=v1', '--untracked-files=all', '--',
-      ...r10NegativeOracleProtectedPaths
+      ...protectedOracles
     ]) === '',
     'R10_NEGATIVE_ORACLE_STATUS'
   );
@@ -379,7 +386,8 @@ requireCondition(
   ].join('\n')),
   'PRODUCT_R10_LOAD'
 );
-for (const relativePath of r13ProductReaderPaths) {
+for (const source of r13ProductReaderPaths) {
+  const relativePath = currentMode && source.endsWith('/activity-consumer-view.js') ? source + '?v=36' : source;
   requireCondition(
     productIndex.split(`src="${relativePath}"`).length - 1 === 1 &&
       productWorker.split(`toUrl('${relativePath}')`).length - 1 === 1,

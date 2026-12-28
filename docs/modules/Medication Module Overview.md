@@ -48,7 +48,7 @@ langfristig begrenzten Medication-Vertrag sind abgeschlossen:
 | `app/modules/hub/index.js` | lokaler Text-/Hub-Fast-Path fuer `medication_confirm_section`. |
 | `app/modules/assistant-stack/voice/index.js` | Voice-Fast-Path fuer `medication_confirm_section` plus Low-Stock-Follow-up. |
 | `app/modules/profile/index.js` | Read-only-Zusammenfassung fuer Medikation im Profil. |
-| `backend/supabase/functions/midas-monthly-report/index.ts` | Liest aktive Medikamente und am Wiener Berichtstag gueltige Slots fuer den Range-Arztbericht. |
+| `backend/supabase/functions/midas-monthly-report/index.ts` | Verarbeitet aktive Medikamente und Slots aus SQL33 zum Wiener Erstellungstag. |
 | `app/modules/incidents/index.js` | gestaffelte lokale Medication-Reminder/Incidents pro Abschnitt (`morning/noon/evening/night`). |
 | `app/styles/hub.css` | Layout/Styles fuer Medication-Karten, Slot-Liste und TAB-Editor. |
 | `sql/12_Medication.sql` | Tabellen plus produktive RPCs fuer Slot-/Progress-Modell und den bereinigten Medication-Contract. |
@@ -134,9 +134,10 @@ langfristig begrenzten Medication-Vertrag sind abgeschlossen:
 
 ## 6. Arzt-Ansicht / Read-Only Views
 
-- Der Range-Arztbericht liest aktive Medication-Stammdaten direkt aus
-  `health_medications` und die am einmalig berechneten Wiener Berichtstag
-  gueltigen Plaene aus `health_medication_schedule_slots`.
+- Im lokalen Webstand v38 liest [SQL33](../../sql/33_Report_Snapshot.sql)
+  aktive Medikamente und die am Wiener Erstellungstag gültigen aktiven
+  Slots. Der Plan ist keine historische Einnahmeliste. Die Standprüfung
+  vergleicht den dann gültigen Plan. Ein Datumswechsel allein reicht nicht.
 - Der Read ist explizit auf den Report-User begrenzt. Medication- oder Slot-
   Fehler brechen die Report-Erzeugung geschlossen ab, statt eine falsche leere
   Medikation zu persistieren.

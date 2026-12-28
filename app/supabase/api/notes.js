@@ -9,14 +9,12 @@
  *  - fallback-note (PATCH-Fallback für note)
  *  - appendNoteRemote (fügt Text an bestehende Notiz an)
  *  - deleteRemote (löscht einzelnen Remote-Eintrag)
- *  - deleteRemoteDay (löscht alle Einträge eines Tages)
- *  - deleteRemoteByType (löscht alle Einträge eines Tages für einen bestimmten Typ)
  */
 
 // SUBMODULE: imports @internal - Supabase Core-, Auth- und UI-Abhängigkeiten
-import { fetchWithAuth } from '../core/http.js?v=34';
-import { getUserId } from '../auth/core.js?v=34';
-import { showLoginOverlay, hideLoginOverlay } from '../auth/ui.js?v=34';
+import { fetchWithAuth } from '../core/http.js?v=37';
+import { getUserId } from '../auth/core.js?v=37';
+import { showLoginOverlay, hideLoginOverlay } from '../auth/ui.js?v=37';
 
 // SUBMODULE: globals @internal - globale Hilfsfunktionen und Diagnose-Hooks
 const globalWindow = typeof window !== 'undefined' ? window : undefined;
@@ -249,56 +247,6 @@ export async function deleteRemote(remoteId) {
     const res = await fetchWithAuth(
       (headers) => fetch(query, { method: 'DELETE', headers }),
       { requestUrl: query,  tag: 'remote:delete', maxAttempts: 2 }
-    );
-    return { ok: res.ok, status: res.status };
-  } catch (err) {
-    return { ok: false, status: err?.status ?? 0 };
-  }
-}
-
-// SUBMODULE: deleteRemoteDay @public - löscht alle Remote-Einträge eines angegebenen Tages
-export async function deleteRemoteDay(dateIso) {
-  const url = await getConf('webhookUrl');
-  if (!url) return { ok: false, status: 0 };
-
-  const from = `${dateIso}T00:00:00Z`;
-  const toNext = new Date(from);
-  toNext.setUTCDate(toNext.getUTCDate() + 1);
-  const toIso = toNext.toISOString().slice(0, 10);
-
-  const query =
-    `${url}?ts=gte.${encodeURIComponent(dateIso)}T00:00:00Z` +
-    `&ts=lt.${encodeURIComponent(toIso)}T00:00:00Z`;
-  try {
-    const res = await fetchWithAuth(
-      (headers) => fetch(query, { method: 'DELETE', headers }),
-      { requestUrl: query,  tag: 'remote:delete-day', maxAttempts: 2 }
-    );
-    return { ok: res.ok, status: res.status };
-  } catch (err) {
-    return { ok: false, status: err?.status ?? 0 };
-  }
-}
-
-// SUBMODULE: deleteRemoteByType @public - löscht alle Remote-Einträge eines Tages innerhalb eines Typs
-export async function deleteRemoteByType(dateIso, type) {
-  const url = await getConf('webhookUrl');
-  const normalizedType = typeof type === 'string' ? type.trim() : '';
-  if (!url || !dateIso || !normalizedType) return { ok: false, status: 0 };
-
-  const from = `${dateIso}T00:00:00Z`;
-  const toNext = new Date(from);
-  toNext.setUTCDate(toNext.getUTCDate() + 1);
-  const toIso = toNext.toISOString().slice(0, 10);
-
-  const query =
-    `${url}?ts=gte.${encodeURIComponent(dateIso)}T00:00:00Z` +
-    `&ts=lt.${encodeURIComponent(toIso)}T00:00:00Z` +
-    `&type=eq.${encodeURIComponent(normalizedType)}`;
-  try {
-    const res = await fetchWithAuth(
-      (headers) => fetch(query, { method: 'DELETE', headers }),
-      { requestUrl: query,  tag: 'remote:delete-day-type', maxAttempts: 2 }
     );
     return { ok: res.ok, status: res.status };
   } catch (err) {

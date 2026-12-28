@@ -349,6 +349,83 @@ function updateEntry(id, patch) {
   });
 }
 
+// Fence only the affected part before sending a correction. A lost response,
+// reload or failed local reconciliation must never revalidate the old value.
+const correctionParts = {
+  bp: ['sys', 'dia', 'pulse', 'map', 'bp_comment', 'comment'],
+  body: ['weight', 'waist_cm', 'fat_pct', 'muscle_pct', 'fat_kg', 'muscle_kg'],
+  lab_event: ['egfr', 'creatinine', 'hba1c', 'ldl', 'potassium', 'ckd_stage', 'lab_comment'],
+  note: ['notes']
+};
+
+function projectEntry(row) {
+  for (const part of Object.keys(row.hiddenParts || {})) {
+    for (const key of correctionParts[part] || []) delete row[key];
+  }
+  return row;
+}
+
+function reconcileEntry(source, owner, current, confirmed = false) {
+  const { type, ctx, id, day, fields } = source;
+  const keys = correctionParts[type];
+  if (!keys) return Promise.resolve();
+  ensureDbReady();
+  const tx = db.transaction(STORE, 'readwrite');
+  const store = tx.objectStore(STORE);
+  return wrapIDBRequest(tx, store.getAll(), {
+    actionName: 'reconcileEntry', resolveOn: 'txcomplete',
+    onSuccess: (_, request) => {
+      if (!current()) { tx.abort(); return; }
+      for (const row of request.result) {
+        if (row.user_id && row.user_id !== owner) continue;
+        const linked = row.remote_id === id;
+        if (!linked && row.date !== day) continue;
+        const sameContext = !ctx || String(row.context || row.ctx || '').toUpperCase().startsWith(ctx[0]);
+        if (!sameContext && !linked) continue;
+        if (!keys.some(key => row[key] != null && row[key] !== '')) continue;
+        row.hiddenParts = { ...row.hiddenParts, [type]: id };
+        if (confirmed && linked && sameContext && row.date === day && source.status === 'read') {
+          const num = k => fields[k] == null ? null : Number(fields[k]);
+          if (type === 'bp') {
+            row.sys = num('sys');
+            row.dia = num('dia');
+            row.pulse = num('pulse');
+            row.map = calcMAP(row.sys, row.dia);
+            row.bp_comment = fields.comment ?? '';
+            delete row.comment;
+          } else if (type === 'note') row.notes = fields.text;
+          else if (type === 'body') {
+            row.weight = num('kg');
+            row.waist_cm = num('cm');
+            for (const kind of ['fat', 'muscle']) {
+              const pct = num(kind + '_pct');
+              row[kind + '_pct'] = pct;
+              row[kind + '_kg'] = pct == null || row.weight == null ? null : row.weight * pct / 100;
+            }
+          } else {
+            for (const key of keys) row[key] = num(key);
+            row.lab_comment = fields.comment ?? '';
+            row.ckd_stage = fields.ckd_stage ?? null;
+          }
+          delete row.hiddenParts[type];
+        }
+        store.put(row);
+      }
+    }
+  });
+}
+
+// Re-read after auth and on each reconnect attempt. A projection selected
+// before the correction fence must never be posted afterwards.
+function getPendingEntry(id) {
+  ensureDbReady();
+  const tx = db.transaction(STORE, 'readonly');
+  return wrapIDBRequest(tx, tx.objectStore(STORE).get(id), {
+    actionName: 'getPendingEntry',
+    onSuccess: (_, { result }) => result && result.remote_id == null && !result.hiddenParts ? result : null
+  });
+}
+
 // SUBMODULE: getAllEntries @public - gibt alle Einträge aus Store zurück
 function getAllEntries() {
   ensureDbReady();
@@ -356,7 +433,7 @@ function getAllEntries() {
   const req = tx.objectStore(STORE).getAll();
   return wrapIDBRequest(tx, req, {
     actionName: 'getAllEntries',
-    onSuccess: (_, rq) => rq.result || [],
+    onSuccess: (_, rq) => (rq.result || []).map(projectEntry),
     resolveOn: 'request'
   });
 }
@@ -369,7 +446,7 @@ function getEntryByRemoteId(remoteId) {
   const req = idx.get(remoteId);
   return wrapIDBRequest(tx, req, {
     actionName: 'getEntryByRemoteId',
-    onSuccess: (_, rq) => rq.result ?? null,
+    onSuccess: (_, rq) => rq.result ? projectEntry(rq.result) : null,
     resolveOn: 'request'
   });
 }
@@ -397,6 +474,7 @@ const dataLocalApi = {
   dayIsoToMidnightIso,
   addEntry,
   updateEntry,
+  getPendingEntry,
   getAllEntries,
   getEntryByRemoteId,
   deleteEntryLocal

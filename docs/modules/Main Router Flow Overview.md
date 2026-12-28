@@ -45,7 +45,8 @@ Related docs:
 
 ### 4.2 User-Trigger
 - Save-Buttons (BP/Body/Lab/Activity) -> `requestUiRefresh`.
-- Range/Export Buttons -> Doctor/Chart Refresh.
+- Ab Webstand v35 öffnen Verlauf und JSON-Export die Zeitraumwahl in Doctor. Der Router setzt keine gemeinsamen Datumsfelder. Erst nach Bestätigung wird der Chart-Refresh angefordert oder der Export gestartet.
+- Im lokalen Webstand v36 vermittelt der Hub über `assets/js/main.js` zwischen der gewählten V2-Karte und dem vorhandenen Activity-Controller. Die Sitzung bleibt an den entsperrten Doctor-Kontext gebunden. Bei Rückkehr liest Doctor die Liste erneut. Eine parallele allgemeine Aktualisierung darf diese Rückkehr nicht verdrängen.
 
 ### 4.3 Verarbeitung
 - `requestUiRefresh()` setzt Flags und startet Timer.
@@ -67,7 +68,9 @@ Related docs:
 ## 6. Arzt-Ansicht / Read-Only Views
 
 - Doctor-Refresh wird ueber `requestUiRefresh({ doctor: true })` angestossen.
-- Doctor-Guard via `requireDoctorUnlock` + `setAuthPendingAfterUnlock`.
+- `setAuthPendingAfterUnlock` gehört zum bisherigen Routerpfad. Im lokalen
+  v37 führt der Hub seine geschützten Ziele nach `requireDoctorUnlock`
+  selbst fort. Ereignisse haben keinen Tab und keinen allgemeinen Refresh.
 
 ---
 

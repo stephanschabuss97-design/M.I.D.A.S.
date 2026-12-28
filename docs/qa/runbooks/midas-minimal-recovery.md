@@ -46,11 +46,13 @@ kein damit verschlüsseltes Archiv mehr existiert.
 | Code und Edge Functions | GitHub `main` und `backend/supabase/functions/` |
 | Datenbank-Rekonstruktionsquellen | `sql/`, aktueller logischer CLI-Dump |
 | Supabase-Kontext | produktives Projekt `jlylmservssinsavlkdi` |
-| Arzt-Berichte | `health_events`; manuelle Range-only-Erzeugung über `midas-monthly-report` |
+| Medizinische Ereignisse ab [SQL32](../../../sql/32_Medical_Events.sql) | `public.medical_events` im allgemeinen Schema- und Datendump. Tabelle, IDs, Versionen, RLS, Grants und RPCs am konkreten Stand prüfen. Der Sonderextrakt für Berichte enthält diese eigenständige Quelle nicht. |
+| Arzt-Berichte | `health_events` mit dem gespeicherten Bereichsbericht und ggf. `meta.document`. Manuelle Erzeugung über `midas-monthly-report`. Auch nach einer Löschung im Ereignisverlauf kann der gespeicherte Text noch Eigenangaben enthalten. Extrakte entsprechend schützen. |
 | Cron: Medication Retention | `sql/17_Medication_Retention.sql` |
 | Cron: Push Hygiene | `sql/18_Push_Data_Hygiene.sql` |
 | Android-Signing | `C:\Users\steph\.android\debug.keystore` |
 | Android-OAuth-Callback | `de.schabuss.midas://auth/callback` |
+| EEB ab v38 | [Abhängigkeiten und Rückweg](../../../sql/HOW_TO.md#arztbericht-im-lokalen-webstand-v38) einschließlich SQL19, SQL26 und SQL31–33. RPCs, Owner-RLS, Ausführungsrechte, Edge- und Workerstand prüfen. |
 | PWA-Ziel | `https://stephanschabuss97-design.github.io/M.I.D.A.S./` |
 | Tooling und lokale Regeln | [AGENTS](../../../AGENTS.md), [Backend](../../../backend/README.md), [Android](../../../android/README.md), [QA](../README.md) |
 

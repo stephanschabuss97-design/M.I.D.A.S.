@@ -55,6 +55,7 @@
     { id: 'vitals', selector: '[data-carousel-id="vitals"]', panel: 'vitals' },
     { id: 'training', selector: '[data-carousel-id="training"]', panel: 'training' },
     { id: 'appointments', selector: '[data-carousel-id="appointments"]', panel: 'appointments' },
+    { id: 'medical-events', selector: '[data-carousel-id="medical-events"]', panel: 'medical-events' },
     { id: 'doctor', selector: '[data-carousel-id="doctor"]', panel: 'doctor' },
     { id: 'chart', selector: '[data-carousel-id="chart"]', panel: null },
     { id: 'profile', selector: '[data-carousel-id="profile"]', panel: 'profile' },
@@ -66,6 +67,7 @@
     training: 'training',
     'assistant-text': 'assistant-text',
     appointments: 'appointments',
+    'medical-events': 'medical-events',
     doctor: 'doctor',
     profile: 'profile',
   };
@@ -121,7 +123,7 @@
   let hubButtons = [];
   let activePanel = null;
   let setSpriteStateFn = null;
-  let doctorUnlockWaitCancel = null;
+  let protectedIntent = 0;
   let openDoctorPanelWithGuard = null;
   let assistantSurfaceUnsubscribe = null;
   let hubDashboardCtrl = null;
@@ -602,6 +604,7 @@
   };
 
   const handleCarouselKeydown = (event) => {
+    if (activePanel || doc.body.classList.contains('app-locked')) return;
     if (!doc?.body?.classList?.contains('hub-mode')) return;
     if (event.defaultPrevented) return;
     const target = event.target;
@@ -1067,6 +1070,7 @@
 
   const handlePanelEsc = (event) => {
     if (event.key === 'Escape') {
+      if (event.defaultPrevented) return;
       if (proteinContextDialogState.open) {
         closeProteinContextDialog();
         return;
@@ -1158,11 +1162,12 @@
     if (intent) {
       feedbackApi?.feedback?.('hub:close', { intent: true, source: 'user' });
     }
+    if (panelName === 'medical-events') {
+      instant = true;
+      appModules.medicalEvents?.close();
+    }
     if (panelName === 'doctor') {
-      if (typeof doctorUnlockWaitCancel === 'function') {
-        diag.add?.('[hub] doctor close -> cancel pending unlock wait');
-        try { doctorUnlockWaitCancel(false); } catch (_) {}
-      }
+      appModules.doctor?.resetDoctorState?.({ status: 'idle', preserveUnlock: true });
       const chartPanel = getChartPanel();
       if (chartPanel?.open) {
         diag.add?.('[hub] doctor close -> chart still open, hiding chart first');
@@ -1189,7 +1194,11 @@
       panel.hidden = true;
       panel.setAttribute('aria-hidden', 'true');
       panel.setAttribute('inert', '');
+      if (activePanel !== panel) return;
       activePanel = null;
+      if (panelName === 'medical-events' && !skipButtonSync && intent) {
+        carouselState.activeButton?.focus({ preventScroll: true });
+      }
       if (doc?.body) {
         doc.body.classList.remove('hub-panel-active');
       }
@@ -1220,6 +1229,7 @@
   const forceClosePanelByName = (panelName, { instant = true } = {}) => {
     const target = doc?.querySelector(`[data-hub-panel="${panelName}"]`);
     if (!target) return false;
+    if (activePanel && activePanel !== target) return false;
     activePanel = target;
     closeActivePanel({ skipButtonSync: false, instant });
     return true;
@@ -1260,14 +1270,21 @@
     setPositions();
   };
 
-  const openPanel = (panelName) => {
+  const openPanel = (panelName, owner) => {
     if (!doc) return null;
     const panel = doc.querySelector(`[data-hub-panel="${panelName}"]`);
     if (!panel) return null;
     diag.add?.(`[hub] openPanel ${panelName}`);
+    if (panelName === 'doctor' && !getSupabaseApi()?.authGuardState?.doctorUnlocked) return null;
+    if (panelName === 'medical-events' &&
+        (!appModules.medicalEvents || !getSupabaseApi().authGuardState?.allowsEvents?.(owner))) return null;
+    if (panelName !== 'doctor' && panelName !== 'medical-events') {
+      ++protectedIntent;
+      getSupabaseApi().authGuardState?.cancelHubRequest?.();
+    }
     if (activePanel === panel) return panel;
     if (activePanel) {
-      closeActivePanel({ skipButtonSync: true });
+      closeActivePanel({ skipButtonSync: true, instant: true });
     }
     panel.classList.remove('hub-panel-closing');
     if (panel._hubCloseTimer) {
@@ -1287,6 +1304,14 @@
     }
     syncCarouselToPanel(panelName);
     doc.addEventListener('keydown', handlePanelEsc);
+    if (panelName === 'medical-events') {
+      try {
+        appModules.medicalEvents.open(panel, owner);
+      } catch {
+        closeActivePanel({ instant: true });
+        return null;
+      }
+    }
     if (panelName === 'intake') {
       const tabButtons = panel.querySelectorAll('[data-intake-tab]');
       const tabPanels = panel.querySelectorAll('[data-intake-panel]');
@@ -1412,78 +1437,22 @@
     });
   };
 
-  const ensureDoctorUnlocked = async () => {
-    const supa = getSupabaseApi();
-    const unlockFn = supa?.requireDoctorUnlock;
-    if (typeof unlockFn !== 'function') {
-      diag.add?.('[hub] doctor unlock denied (no guard fn)');
-      return null;
+  // The guard resolves one request. Only the latest Hub intent may navigate.
+  const unlockPanel = async target => {
+    const intent = ++protectedIntent;
+    const api = getSupabaseApi();
+    if (typeof api.requireDoctorUnlock !== 'function' || !api.authGuardState) {
+      global.uiError?.('Entsperren ist noch nicht verfügbar. Bitte erneut versuchen.');
+      return false;
     }
     try {
-      diag.add?.('[hub] doctor unlock start');
-      const ok = await unlockFn();
-      diag.add?.(`[hub] doctor unlock result=${ok ? 'ok' : 'cancelled'}`);
-      return !!ok;
-    } catch (err) {
-      console.warn('[hub] doctor unlock failed', err);
-      diag.add?.('[hub] doctor unlock failed: ' + (err?.message || err));
+      const ok = await api.requireDoctorUnlock({ hub: true, target });
+      return ok && intent === protectedIntent && api.authGuardState.doctorUnlocked;
+    } catch {
+      if (intent === protectedIntent) api.authGuardState.invalidate?.();
       return false;
     }
   };
-
-  const waitForDoctorUnlock = ({ guardState, timeout = 60000 } = {}) =>
-    new Promise((resolve) => {
-      const state = guardState || getSupabaseApi()?.authGuardState;
-      diag.add?.(
-        `[hub] waitForDoctorUnlock start timeout=${timeout} state=${state ? 'yes' : 'no'}`
-      );
-      if (!state) {
-        diag.add?.('[hub] waitForDoctorUnlock aborted (no guardState)');
-        resolve(false);
-        return;
-      }
-      if (state.doctorUnlocked) {
-        diag.add?.('[hub] waitForDoctorUnlock skip (already unlocked)');
-        resolve(true);
-        return;
-      }
-      const interval = 200;
-      let elapsed = 0;
-      if (doctorUnlockWaitCancel) {
-        diag.add?.('[hub] waitForDoctorUnlock cancelling previous wait');
-        doctorUnlockWaitCancel(false);
-      }
-      let finished = false;
-      let timerId = null;
-      let cancelFn;
-      const cleanup = (result, reason = 'resolved') => {
-        if (finished) return;
-        finished = true;
-        diag.add?.(
-          `[hub] waitForDoctorUnlock finish reason=${reason} result=${result ? 'success' : 'fail'}`
-        );
-        if (timerId) {
-          global.clearInterval(timerId);
-          timerId = null;
-        }
-        if (doctorUnlockWaitCancel === cancelFn) {
-          doctorUnlockWaitCancel = null;
-        }
-        resolve(result);
-      };
-      cancelFn = (result = false) => cleanup(result, 'manual-cancel');
-      timerId = global.setInterval(() => {
-        if (state.doctorUnlocked) {
-          cleanup(true, 'state-change');
-          return;
-        }
-        elapsed += interval;
-        if (elapsed >= timeout) {
-          cleanup(false, 'timeout');
-        }
-      }, interval);
-      doctorUnlockWaitCancel = cancelFn;
-    });
 
   const isBootReady = () => {
     const stage = (doc?.body?.dataset?.bootStage || '').toLowerCase();
@@ -1667,6 +1636,13 @@
       },
       { sync: false },
     );
+    bindButton('[data-hub-module="medical-events"]', async btn => {
+      if (!await unlockPanel('medical-events')) return;
+      const panel = openPanel('medical-events', getSupabaseApi().authGuardState?.owner);
+      if (!panel) return;
+      feedbackApi?.feedback?.('hub:open', { intent: true, source: 'user' });
+      syncButtonState(btn);
+    }, { sync: false });
     const doctorPanelHandler = openPanelHandler('doctor');
     const openDoctorPanel = async ({ triggerButton = null, onOpened, startMode = 'list' } = {}) => {
       const openFlow = async () => {
@@ -1678,6 +1654,7 @@
         if (typeof doctorApi?.renderDoctor === 'function') {
           await doctorApi.renderDoctor('panel-open');
         }
+        if (activePanel?.dataset?.hubPanel !== 'doctor' || !getSupabaseApi()?.authGuardState?.doctorUnlocked) return;
         if (startMode === 'chart') {
           const chartBtn = doc?.getElementById('doctorChartBtn');
           if (chartBtn) {
@@ -1690,26 +1667,9 @@
           await onOpened();
         }
       };
-      const unlockResult = await ensureDoctorUnlocked();
-      if (unlockResult) {
-        await openFlow();
-        return true;
-      }
-      if (unlockResult === null) {
-        global.uiError?.(
-          'Arzt-Ansicht ist derzeit nicht verfügbar. Bitte kurz warten und erneut versuchen.'
-        );
-        syncButtonState(null);
-        return false;
-      }
-      const supa = getSupabaseApi();
-      const guardState = supa?.authGuardState;
-      const unlockedAfter = await waitForDoctorUnlock({ guardState });
-      if (unlockedAfter) {
-        await openFlow();
-        return true;
-      }
-      return false;
+      if (!await unlockPanel(startMode === 'chart' ? 'chart' : 'doctor')) return false;
+      await openFlow();
+      return true;
     };
     openDoctorPanelWithGuard = openDoctorPanel;
     bindButton(
@@ -4997,6 +4957,45 @@
 
   appModules.hub = Object.assign(appModules.hub || {}, {
     activateHubLayout,
+    async editDoctorTraining(unit, current, onReturn) {
+      const lifecycle = appModules.activityV2?.productLifecycle;
+      const host = doc.getElementById('activityV2HistoryHost');
+      if (!host?.hidden || !lifecycle || !current() || activePanel?.dataset.hubPanel !== 'doctor') return false;
+      const dialog = doc.createElement('dialog');
+      dialog.className = 'doctor-training';
+      dialog.setAttribute('aria-label', 'Training bearbeiten');
+      const marker = doc.createComment('history');
+      const restore = () => {
+        dialog.close();
+        marker.replaceWith(host);
+        dialog.remove();
+      };
+      const opened = await lifecycle.openDoctorSession(unit, current, changed => {
+        restore();
+        onReturn(changed);
+      });
+      if (!opened) return false;
+      if (!current()) {
+        await lifecycle.closeDoctorSession();
+        return false;
+      }
+      host.before(marker);
+      dialog.append(host);
+      doc.body.append(dialog);
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') event.stopPropagation();
+      });
+      dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        lifecycle.closeDoctorSession();
+      });
+      dialog.showModal();
+      host.querySelector('[data-focus-key="correction-title"]')?.focus();
+      return () => {
+        restore();
+        lifecycle.closeDoctorSession();
+      };
+    },
     openDoctorPanel: (options) => {
       if (openDoctorPanelWithGuard) {
         return openDoctorPanelWithGuard(options);

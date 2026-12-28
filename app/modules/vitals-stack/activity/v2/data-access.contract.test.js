@@ -1402,8 +1402,9 @@ test('R9 mutations preserve decimal CAS bytes and separate mutationState from R8
     });
   };
   replaceHarness.state.fetchWithAuthImpl = async (makeRequest) => {
-    await makeRequest({ authorization: 'Bearer first' });
-    return await makeRequest({ authorization: 'Bearer refreshed' });
+    const first = await makeRequest({ authorization: 'Bearer first' });
+    await assert.rejects(async () => makeRequest({ authorization: 'Bearer refreshed' }), /Closed/);
+    return first;
   };
   const replaceResult = await replaceHarness.api.replaceSession({
     sessionId: uuidFor(900),
@@ -1414,11 +1415,7 @@ test('R9 mutations preserve decimal CAS bytes and separate mutationState from R8
   assert.equal(replaceResult.revision, '9223372036854775807');
   assert.equal(Object.isFrozen(replaceResult), true);
   assert.deepEqual(replacement, before);
-  assert.equal(replaceHarness.state.calls.length, 2);
-  assert.equal(
-    replaceHarness.state.calls[0].options.body,
-    replaceHarness.state.calls[1].options.body
-  );
+  assert.equal(replaceHarness.state.calls.length, 1);
   assert.deepEqual(JSON.parse(replaceHarness.state.calls[0].options.body), {
     p_session_id: uuidFor(900),
     p_expected_revision: '9223372036854775806',
@@ -1426,7 +1423,8 @@ test('R9 mutations preserve decimal CAS bytes and separate mutationState from R8
     p_replacement: replacement
   });
   assert.deepEqual(replaceHarness.state.fetchOptions, [
-    { tag: 'activity-v2:activity_v2_replace_session', maxAttempts: 2 }
+    { tag: 'activity-v2:activity_v2_replace_session', requestUrl: replaceHarness.state.calls[0].url,
+      maxAttempts: 0, retry401: false }
   ]);
 
   const conflictHarness = makeHarness();
@@ -1449,6 +1447,10 @@ test('R9 mutations preserve decimal CAS bytes and separate mutationState from R8
   );
 
   const deleteHarness = makeHarness();
+  await captureError(deleteHarness.api.deleteSession({
+    sessionId: uuidFor(901), expectedRevision: '2', expectedContentFingerprint: FINGERPRINT
+  }, () => false));
+  assert.equal(deleteHarness.state.calls.length, 0);
   deleteHarness.state.fetchImpl = async (_url, options) => {
     const sent = JSON.parse(options.body);
     return makeResponse(200, {

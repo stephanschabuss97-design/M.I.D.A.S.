@@ -17,9 +17,9 @@
  */
 
 // SUBMODULE: imports @internal - Supabase Core-State & Auth-Helpers
-import { supabaseState } from '../core/state.js?v=34';
-import { ensureSupabaseClient, normalizePublicKey, resetSupabaseClient } from '../core/client.js?v=34';
-import { requireSession, watchAuthState } from './core.js?v=34';
+import { supabaseState } from '../core/state.js?v=37';
+import { ensureSupabaseClient, normalizePublicKey, resetSupabaseClient } from '../core/client.js?v=37';
+import { requireSession, watchAuthState } from './core.js?v=37';
 
 // SUBMODULE: globals @internal - globale Handles & Diagnose-Hooks
 const globalWindow = typeof window !== 'undefined' ? window : undefined;
@@ -41,7 +41,7 @@ const syncAndroidLoginOverlayMode = () => {
   if (subtitle) {
     subtitle.textContent = isAndroidWebView
       ? 'In der Android-Huelle startet Google-Login im sicheren Browser.'
-      : 'Melde dich an, um Arzt-Ansicht & Diagramme zu nutzen.';
+      : 'Melde dich an, um Ereignisse, Arzt-Ansicht und Diagramme zu nutzen.';
   }
   if (googleBtn) {
     googleBtn.textContent = isAndroidWebView
@@ -154,6 +154,7 @@ const toggleLoginOverlay = (show) => {
   const dialog = ov.querySelector('[role="dialog"]') || ov;
   syncAndroidLoginOverlayMode();
   if (show) {
+    globalWindow?.AppModules?.supabase?.authGuardState?.invalidate?.();
     const alreadyVisible = ov.style.display === 'flex';
     ov.style.display = 'flex';
     if (!alreadyVisible) {

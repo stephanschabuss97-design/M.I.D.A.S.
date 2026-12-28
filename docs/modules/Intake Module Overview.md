@@ -49,6 +49,11 @@ Related docs:
 ### 4.1 Initialisierung
 - Orbit-Button `data-hub-module="intake"` triggert `openIntakeOverlay()`.
 - `prepareIntakeStatusHeader()` verschiebt Pills in den Hub-Header.
+- Im lokalen v37 zählt bei parallelen Lesevorgängen nur der aktuelle
+  Abruf. Ein überholter Fehler darf weder den Login einblenden noch
+  neuere Summen ersetzen. Der Hub-Snapshot wartet auf die laufende
+  Aktualisierung. Bei Tageswechsel entfallen zuerst die alten Summen.
+  Tatsächlicher Sitzungsverlust bleibt ein Anmeldegrund.
 - Beim Oeffnen ruft `refreshCaptureIntake()` sowohl `loadIntakeToday` als auch `refreshMedicationDaily()` auf.
 
 ### 4.2 User-Trigger

@@ -1,5 +1,14 @@
 # CSS Module - Functional Overview
 
+## Arztbericht ab lokalem Webstand v38
+
+`app/styles/doctor.css` kapselt das neue Dokument unter `.range-document`.
+Labor und Eigenangaben teilen sich bei ausreichender Inhaltsbreite eine
+Zeile. Schmale Ansichten stapeln die Blöcke. Bei grobem Zeiger ab 600 px
+gelten größere Schrift und mehr Lesefläche. Der innere Berichtskopf bleibt
+im normalen Fluss, damit Schließen erreichbar bleibt. Die Altansicht
+bleibt ein eigener Darstellungsfall im selben Panel.
+
 Kurze Einordnung:
 - Zweck: Zentrale CSS-Struktur fuer MIDAS (Tokens + Utilities + globale Patterns + Feature-CSS).
 - Rolle innerhalb von MIDAS: sorgt fuer konsistente UI-Optik, modulare Styles und klare Ablageorte.
@@ -52,6 +61,11 @@ Quickstart für neue Sessions (aktuelle CSS-Quellen):
 
 - `app/styles/hub.css`: Hub-Panels, Scroll-Container, Device-Scaling (Mobile/Tablet/Desktop).
 - `app/styles/doctor.css`: Doctor-Ansicht Layout und Tablet-Portrait Regeln.
+- `app/styles/medical-events.css` ist über `app/app.css` eingebunden.
+  `#hubEventsPanel` nutzt im lokalen v37 den gemeinsamen Scrollbereich
+  mit `min(86dvh, 880px)` Höhe. Relevanz, sichtbarer Tastaturfokus und
+  Verlauf sind auf dieses Panel begrenzt. Die Quickbar richtet das Motiv
+  über `data-hub-module="medical-events"` aus.
 - `app/modules/doctor-stack/charts/chart.css`: Chart-Panel (Daily) und Tablet-Portrait Regeln.
 - `app/styles/auth.css`: Diagnostics/Touchlog Panel Groessen (Desktop).
 - `app/styles/layout.css` + `app/styles/ui.css`: globale Layout- und Button-Patterns.

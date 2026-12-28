@@ -72,6 +72,9 @@
     }
   }
 
+  const ranges = {"egfr":[0,200],"creatinine":[0.1,20],"hba1c":[3,99],"ldl":[0,600],"potassium":[2,7]};
+  appModules.lab = Object.assign(appModules.lab || {}, { correctionRanges: ranges });
+
   function parseLabNumber(el, { label, min, max, required = false }) {
     if (!el) return { value: null, valid: !required };
     const raw = (el.value || '').trim();
@@ -101,16 +104,14 @@
     let valid = true;
     const egfrResult = parseLabNumber(getInput('labEgfr'), {
       label: 'eGFR',
-      min: 0,
-      max: 200,
+      min: ranges.egfr[0], max: ranges.egfr[1],
       required: false
     });
     if (!egfrResult.valid) valid = false;
 
     const creatinineResult = parseLabNumber(getInput('labCreatinine'), {
       label: 'Kreatinin',
-      min: 0.1,
-      max: 20,
+      min: ranges.creatinine[0], max: ranges.creatinine[1],
       required: false
     });
     if (!creatinineResult.valid) valid = false;
@@ -120,22 +121,19 @@
 
     const hba1cResult = parseLabNumber(getInput('labHba1c'), {
       label: 'HbA1c',
-      min: 3,
-      max: 99,
+      min: ranges.hba1c[0], max: ranges.hba1c[1],
       required: false
     });
     if (!hba1cResult.valid) valid = false;
     const ldlResult = parseLabNumber(getInput('labLdl'), {
       label: 'LDL',
-      min: 0,
-      max: 600,
+      min: ranges.ldl[0], max: ranges.ldl[1],
       required: false
     });
     if (!ldlResult.valid) valid = false;
     const potassiumResult = parseLabNumber(getInput('labPotassium'), {
       label: 'Kalium',
-      min: 2,
-      max: 7,
+      min: ranges.potassium[0], max: ranges.potassium[1],
       required: false
     });
     if (!potassiumResult.valid) valid = false;

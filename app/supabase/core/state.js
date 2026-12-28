@@ -46,6 +46,7 @@ export function clearHeaderCache() {
 }
 
 export function resetClientState() {
+  globalThis.window?.AppModules?.supabase?.authGuardState?.invalidate?.();
   supabaseState.clientGeneration += 1;
   clearHeaderCache();
   try { supabaseState.authSubscription?.unsubscribe?.(); } catch (_) {}

@@ -19,8 +19,8 @@
  */
 
 // SUBMODULE: imports @internal - Supabase Core-State & Client-Helfer
-import { supabaseState, clearHeaderCache } from '../core/state.js?v=34';
-import { ensureSupabaseClient, maskUid } from '../core/client.js?v=34';
+import { supabaseState, clearHeaderCache } from '../core/state.js?v=37';
+import { ensureSupabaseClient, maskUid } from '../core/client.js?v=37';
 import { isUsableSession, isUsableUser } from '../core/public-key.js?v=34';
 
 // SUBMODULE: globals @internal - Diagnose- und Window-Hilfen
@@ -318,6 +318,7 @@ const clearAuthGrace = () => {
 };
 
 const clearCachedAuthIdentity = () => {
+  globalWindow?.AppModules?.supabase?.authGuardState?.invalidate?.();
   callUserUi('');
   supabaseState.lastLoggedIn = false;
   globalWindow?.AppModules?.doctor?.resetDoctorState?.();
@@ -783,6 +784,10 @@ export function watchAuthState() {
     client.auth.onAuthStateChange((event, session) => {
       if (!current()) return;
       clearHeaderCache();
+      // Clear protected UI synchronously, before deferred SDK work or another event.
+      const guard = globalWindow?.AppModules?.supabase?.authGuardState;
+      if (!isUsableSession(session) || event === 'SIGNED_OUT' || event === 'USER_DELETED' ||
+          (guard?.owner && session.user.id !== guard.owner)) guard?.invalidate?.();
       const version = ++authEventVersion;
       // Supabase auth callbacks must return before work that may call the client.
       setTimeout(() => {

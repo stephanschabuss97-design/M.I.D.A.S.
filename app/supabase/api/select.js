@@ -9,9 +9,9 @@
  */
 
 // SUBMODULE: imports @internal - REST- und Auth-Abhängigkeiten
-import { baseUrlFromRest } from '../core/client.js?v=34';
-import { fetchWithAuth } from '../core/http.js?v=34';
-import { setConfigStatus } from '../auth/ui.js?v=34';
+import { baseUrlFromRest } from '../core/client.js?v=37';
+import { fetchWithAuth } from '../core/http.js?v=37';
+import { setConfigStatus } from '../auth/ui.js?v=37';
 
 // SUBMODULE: globals @internal - Diagnose-Hook und globale Konfiguration
 const globalWindow = typeof window !== 'undefined' ? window : undefined;
@@ -59,7 +59,7 @@ export async function sbSelect({
 
   const url = new URL(`${base}/rest/v1/${tableName}`);
   if (select) url.searchParams.set('select', select);
-  for (const [key, value] of filters) url.searchParams.set(key, value);
+  for (const [key, value] of filters) url.searchParams.append(key, value);
   if (order) url.searchParams.set('order', order);
   if (limit) url.searchParams.set('limit', String(limit));
   if (offset !== null && offset !== undefined) {
@@ -86,4 +86,43 @@ export async function sbSelect({
     throw new Error(`REST ${tableName} failed ${res.status} - ${details}`);
   }
   return await res.json();
+}
+
+/** Stable descending keyset. A short response is not proof of exhaustion.
+ * A page includes the entire last day. The next request resumes below it.
+ * Only date/UUID fields supplied by our typed readers enter the predicate.
+ */
+export async function readDayGroups({ table, select, filters, field = 'day', days = Infinity,
+  before = null, current = () => true }) {
+  const result = [];
+  let cursor = null;
+  let groups = 0;
+  const ids = new Set();
+  while (current()) {
+    const where = filters.slice();
+    if (before) where.push([field, 'lt.' + before]);
+    if (cursor) {
+      const day = cursor[field];
+      where.push(['or', '(' + field + '.lt.' + day + ',and(' + field + '.eq.' + day + ',id.lt.' + cursor.id + '))']);
+    }
+    const rows = await sbSelect({ table, select, filters: where, order: field + '.desc,id.desc', limit: Math.min(256, days * 2 + 1) });
+    if (!Array.isArray(rows)) throw new Error('Invalid page');
+    if (!rows.length) return { rows: result, before: null };
+    for (const row of rows) {
+      const day = row?.[field];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+          !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.id) ||
+          (before && day >= before) || ids.has(row.id) ||
+          (cursor && (day > cursor[field] || (day === cursor[field] && row.id >= cursor.id)))) {
+        throw new Error('Invalid or non-progressing page');
+      }
+      if (day !== cursor?.[field] && ++groups > days) {
+        return { rows: result, before: cursor[field] };
+      }
+      ids.add(row.id);
+      result.push(row);
+      cursor = row;
+    }
+  }
+  throw new Error('Reader closed');
 }

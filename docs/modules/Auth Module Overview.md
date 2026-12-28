@@ -1,5 +1,14 @@
 # Auth Module - Functional Overview
 
+## Berichtszugriff ab lokalem Webstand v38
+
+Die [Arztansicht](Doctor%20View%20Module%20Overview.md) koppelt Abruf,
+Erzeugung und Standprüfung an die aktuelle Freigabe, Sitzung und Owner-ID.
+Ein späteres Ergebnis nach Sperre oder Wechsel bleibt unsichtbar.
+Die Erzeugung verlangt weiterhin den verifizierten nicht anonymen Owner.
+Der bestehende interne Schlüssel bleibt serverseitig. SQL33 arbeitet mit
+den Rechten des Nutzers. Keine neue privilegierte Rolle.
+
 ## Supabase-Modernisierung — dokumentierter Stand D32/D33
 
 Backend/Web wurde unter D32 ausgerollt und unter D33 nach normaler
@@ -84,11 +93,17 @@ Related docs:
 
 ### 4.2 User-Trigger
 - Login ueber Supabase UI (Google/Mail).
-- Doctor-Panel oeffnen -> `requireDoctorUnlock()`.
+- Der Hub nutzt für Arztansicht, Verlauf und Ereignisse denselben
+  [Unlock](Unlock%20Flow%20Overview.md). Ab v37 binden aktuelle
+  Sitzungsheader, Owner und Clientgeneration die Freigabe. Der Guard prüft
+  vor dem Abschluss erneut. Login, Logout und Identitäts- oder
+  Konfigurationswechsel räumen eine veraltete Freigabe.
+- Weder das Einrichten eines Schutzes noch ein verspäteter Abschluss
+  genehmigt die zwischenzeitlich verworfene Navigation.
 
 ### 4.3 Verarbeitung
 - `requireSession()` prueft Session und aktualisiert `authState`.
-- `fetchWithAuth()` prüft aktuelle Session-/Konfigheader je Versuch; einmaliger Auth-Refresh bei 401/403, Cache allein berechtigt nicht.
+- `fetchWithAuth()` prüft aktuelle Session-/Konfigheader je Versuch; standardmäßig einmaliger Auth-Refresh bei 401/403, bei Ereignis-RPCs kein erneuter Versand, Cache allein berechtigt nicht.
 - `requireDoctorUnlock()` startet Passkey/PIN Flow.
 
 ### 4.4 Persistenz

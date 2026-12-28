@@ -1085,6 +1085,7 @@
           correction = {
             ...correction,
             status: 'confirmed',
+            dirty: false,
             error: null,
             retry_mode: null,
             confirmation: context.confirmation

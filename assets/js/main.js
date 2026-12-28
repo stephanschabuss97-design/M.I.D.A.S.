@@ -231,8 +231,6 @@ const loadIntakeToday = createSupabaseFn('loadIntakeToday');
 const saveIntakeTotalsRpc = createSupabaseFn('saveIntakeTotalsRpc');
 const cleanupOldIntake = createSupabaseFn('cleanupOldIntake', { optional: true });
 const fetchDailyOverview = createSupabaseFn('fetchDailyOverview');
-const deleteRemoteDay = createSupabaseFn('deleteRemoteDay');
-const deleteRemoteByType = createSupabaseFn('deleteRemoteByType');
 const setupRealtime = createSupabaseFn('setupRealtime');
 const setConfigStatus = createSupabaseFn('setConfigStatus');
 const showLoginOverlay = createSupabaseFn('showLoginOverlay');
@@ -275,6 +273,17 @@ const activityV2ProductLifecycle = Object.freeze({
     if (!activityV2ProductController) return false;
     await activityV2ProductController.setAuthenticated(authenticated);
     return true;
+  },
+  openDoctorSession(unit, current, onReturn) {
+    if (!activityV2ProductController || !isDoctorUnlocked() || unit?.source !== 'activity_v2' ||
+        typeof current !== 'function' || typeof onReturn !== 'function') return false;
+    return activityV2ProductController.openHistorySession(unit.id, unit.day, current, onReturn);
+  },
+  closeDoctorSession() {
+    if (activityV2ProductController?.getState().active_surface === 'history') {
+      return activityV2ProductController.requestClose();
+    }
+    return false;
   },
   preflightSessionCommit() {
     if (arguments.length !== 0) {
@@ -593,8 +602,6 @@ async function initCorePhase() {
   AppModules.captureGlobals.setDateUserSelected(false);
   AppModules.captureGlobals.setBpUserOverride(false);
   prepareIntakeStatusHeader();
-  setInputValue('#from', new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString().slice(0, 10));
-  setInputValue('#to', todayIso);
   setTab('capture', { skipCaptureRefresh: true });
   try {
     window.AppModules.capture?.resetCapturePanels?.();
@@ -1026,8 +1033,7 @@ const REQUIRED_SUPABASE_EXPORTS = [
   'saveIntakeTotalsRpc',
   'cleanupOldIntake',
   'fetchDailyOverview',
-  'deleteRemoteDay',
-  'deleteRemoteByType',
+  'correctHealthEvent',
   'setupRealtime',
   'setConfigStatus',
   'showLoginOverlay',
@@ -1075,7 +1081,7 @@ async function ensureModulesReady() {
 /** MODULE: DATA ACCESS (REST/RPC)
  * intent: kapselt Supabase REST/RPC Zugriffe fuer Intake/Doctor/Sync Flows
  * contracts: nutzt fetchWithAuth/getHeaders, befuellt CAPTURE/DOCTOR/CHART Pipelines
- * exports: deleteRemote, loadIntakeToday, saveIntakeTotals, saveIntakeTotalsRpc, fetchDailyOverview, deleteRemoteDay
+ * exports: deleteRemote, loadIntakeToday, saveIntakeTotals, saveIntakeTotalsRpc, fetchDailyOverview
  * notes: enthaelt Fallbacks fuer RPC/REST sowie Merge-Helper fuer Tagesansichten
  */
 // @refactor: moved to assets/js/supabase.js (Supabase REST/RPC helpers)
@@ -1678,46 +1684,9 @@ const dateEl = document.getElementById('date');
     });
   }
 
-const doctorChartBtn = document.getElementById('doctorChartBtn');
-if (doctorChartBtn) {
-doctorChartBtn.addEventListener("click", async ()=>{
-  diag.add?.('[doctor] chart open button clicked');
-  try {
-    const logged = await isLoggedInFast();
-    if (!logged) {
-      diag.add?.('[doctor] chart open while auth unknown');
-      // Diagnostics only: chart refresh still runs so auth flow can recover.
-    }
-  } catch(err) {
-    console.error('isLoggedInFast check failed', err);
-  }
-  if (!isDoctorUnlocked()){
-    setAuthPendingAfterUnlock('chart');
-    const ok = await requireDoctorUnlock();
-    if (!ok) return;
-    setAuthPendingAfterUnlock(null);
-  }
-  const chartPanel = getChartPanel();
-  if (!chartPanel) {
-    diag.add?.('[doctor] chart panel missing');
-    return;
-  }
-  const activeRange = getDoctorModule()?.getActiveConsumerRange?.();
-  if (!activeRange) {
-    uiError?.('Für den Verlauf ist kein gültiger Zeitraum verfügbar.');
-    return;
-  }
-  chartPanel.show?.({ range: activeRange, metric: 'bp' });
-  diag.add?.('[doctor] chart show requested');
-  await requestUiRefresh({
-    reason: 'doctor:chart-open',
-    doctor: false,
-    chart: true
-  });
+document.getElementById('doctorChartBtn')?.addEventListener('click', () => {
+  getDoctorModule()?.openConsumerPeriod?.('chart');
 });
-  } else {
-    diag.add?.('[doctor] chart button missing - hub overlay active?');
-  }
 
 document.addEventListener('keydown', (e)=>{
   if (e.key !== 'Escape') return;

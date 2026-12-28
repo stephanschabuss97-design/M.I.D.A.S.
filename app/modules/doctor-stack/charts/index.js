@@ -277,13 +277,14 @@ const chartPanel = {
     if (this.open) {
       this.hide();
     } else {
-      this.show();
+      appModules.doctor?.openConsumerPeriod?.('chart');
     }
   },
 
   // SUBMODULE: chartPanel.show @internal - öffnet Panel und aktiviert focusTrap
   show({ range = null, metric = 'bp' } = {}) {
     const nextRange = range || this.getRange();
+    if (!nextRange || !appModules.supabase?.authGuardState?.doctorUnlocked) return;
     this.activeRange = nextRange
       ? { from: nextRange.from, to: nextRange.to, source: nextRange.source || 'chart' }
       : null;
@@ -315,6 +316,9 @@ const chartPanel = {
     this.open = false;
     this.drawVersion += 1;
     this.activeRange = null;
+    this.clearData();
+    const label = $("#chartRangeLabel");
+    if (label) label.textContent = "";
     if (this.el) {
       this.el.classList.remove('is-open');
       this.el.hidden = true;
@@ -326,18 +330,23 @@ const chartPanel = {
     this.tipSticky = false;
     this.hideTip();
   },
+  clearData() {
+    this.svg?.replaceChildren();
+    this.legend?.replaceChildren();
+    this.tip?.replaceChildren();
+    this.live?.replaceChildren();
+    // Keep the BIA toggle and its listener when removing the previous values.
+    $("#chartAverages")?.querySelectorAll('[data-k], .kpi-dot, .kpi-sep, .sep').forEach(node => node.remove());
+    this.hoverSeries = this.currentMeta = this.currentBpPairs = null;
+    this.currentBodyMeta = this.bodyMetaCacheHash = this.pulseLink = null;
+    this.currentTrendpilotBands = [];
+  },
   // ----- Helpers -----
   getRange() {
     if (this.activeRange?.from && this.activeRange?.to) {
       return this.activeRange;
     }
-    const from = $("#from")?.value || '';
-    const to = $("#to")?.value || '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-      return null;
-    }
-    if (from > to) return null;
-    return { from, to, source: 'live_details' };
+    return null;
   },
 
   // SUBMODULE: chartPanel.getFiltered @extract-candidate - aggregiert Cloud/Local Daten fuer Zeichnung
@@ -432,7 +441,7 @@ async getFiltered() {
   // Fallback: lokal (wenn nicht eingeloggt oder offline)
   const entries = typeof getAllEntries === "function" ? await getAllEntries() : [];
   return entries
-    .filter(e => isDayInRange(e?.date))
+    .filter(e => isDayInRange(e?.date) && appModules.doctor?.acceptsLocalEntry(e))
     .sort((a,b) => (a.ts ?? Date.parse(a.dateTime)) - (b.ts ?? Date.parse(b.dateTime)));
 },
 
@@ -440,7 +449,6 @@ async getFiltered() {
     const api = getSupabaseApi();
     const useEvents = typeof api.fetchTrendpilotEventsRange === "function";
     if (!useEvents && typeof api.fetchSystemCommentsRange !== "function") {
-      this.currentTrendpilotBands = [];
       return [];
     }
     try {
@@ -522,11 +530,9 @@ async getFiltered() {
               note: resolveTrendpilotNote(entry)
             }))
         : [];
-      this.currentTrendpilotBands = filtered;
       return filtered;
     } catch (err) {
-      diag.add?.(`[chart] trendpilot bands failed: ${err?.message || err}`);
-      this.currentTrendpilotBands = [];
+      diag?.add?.('[chart] trendpilot bands failed');
       return [];
     }
   },
@@ -1206,13 +1212,22 @@ const buildActivityMarkerMap = (unitsValue) => {
   return markers;
 };
 if (metric === "bp") {
-  await this.loadTrendpilotBands({ from: rangeFrom, to: rangeTo });
+  const bands = await this.loadTrendpilotBands({ from: rangeFrom, to: rangeTo });
   if (!isCurrentDraw()) return;
+  this.currentTrendpilotBands = bands;
 } else {
   this.currentTrendpilotBands = [];
 }
 
-    const data   = await this.getFiltered();
+    let data;
+    try {
+      data = await this.getFiltered();
+    } catch (_) {
+      if (!isCurrentDraw()) return;
+      this.clearData();
+      this.svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" fill="#9aa3af" font-size="14">Verlauf konnte nicht geladen werden</text>';
+      return;
+    }
     if (!isCurrentDraw()) return;
     let activityByDate = new Map();
     if (metric === "weight") {
@@ -1224,6 +1239,7 @@ if (metric === "bp") {
           const units = Array.isArray(snapshot?.units) ? snapshot.units : [];
           activityByDate = buildActivityMarkerMap(units);
         } catch (_) {
+          if (!isCurrentDraw()) return;
           diag?.add?.('[chart] activity load failed');
         }
       }
@@ -1239,6 +1255,7 @@ if (metric === "bp") {
     let pendingBodyHitsSvg = "";
 
     // KPI-Box
+    this.ensureKpiFields();
     const avgBox = $("#chartAverages");
 
     // Schwellen (nur BP)

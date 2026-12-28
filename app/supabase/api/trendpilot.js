@@ -4,10 +4,10 @@
  * Description: Lies/aktualisiert Trendpilot-Events (warning/critical) aus der Trendpilot-Tabelle.
  */
 
-import { baseUrlFromRest } from '../core/client.js?v=34';
-import { fetchWithAuth } from '../core/http.js?v=34';
-import { getUserId } from '../auth/core.js?v=34';
-import { sbSelect } from './select.js?v=34';
+import { baseUrlFromRest } from '../core/client.js?v=37';
+import { fetchWithAuth } from '../core/http.js?v=37';
+import { getUserId } from '../auth/core.js?v=37';
+import { sbSelect, readDayGroups } from './select.js?v=37';
 
 const globalWindow = typeof window !== 'undefined' ? window : undefined;
 const diag =
@@ -28,6 +28,7 @@ const getConf = (...args) => {
 
 const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EVENTS_VIEW = 'trendpilot_events_range';
+const EVENT_FIELDS = 'id,user_id,ts,type,severity,ack,ack_at,source,window_from,window_to,payload,created_at';
 const EVENTS_TABLE = 'trendpilot_events';
 
 const resolveRestEndpoint = async () => {
@@ -57,9 +58,15 @@ export async function fetchTrendpilotEventsRange({
   if (type) filters.push(['type', `eq.${type}`]);
   if (severity) filters.push(['severity', `eq.${severity}`]);
 
+  if (from && to && !limit && order === 'window_from.asc') {
+    const { rows } = await readDayGroups({
+      table: EVENTS_VIEW, select: EVENT_FIELDS, filters, field: 'window_from'
+    });
+    return rows.reverse();
+  }
   const rows = await sbSelect({
     table: EVENTS_VIEW,
-    select: 'id,user_id,ts,type,severity,ack,ack_at,source,window_from,window_to,payload,created_at',
+    select: EVENT_FIELDS,
     filters,
     order,
     ...(limit ? { limit: Number(limit) } : {})
@@ -90,7 +97,7 @@ export async function setTrendpilotAck({ id, ack = true } = {}) {
     } catch (_) {
       /* ignore */
     }
-    diag.add?.(`[trendpilot] ack failed ${res.status} ${details}`);
+    diag.add?.(`[trendpilot] ack failed ${res.status}`);
     throw new Error(`trendpilot ack failed ${res.status} ${details}`);
   }
   return { id, ack: ackValue, ack_at: ackAt };
@@ -116,8 +123,15 @@ export async function deleteTrendpilotEvent({ id } = {}) {
     } catch (_) {
       /* ignore */
     }
-    diag.add?.(`[trendpilot] delete failed ${res.status} ${details}`);
+    diag.add?.(`[trendpilot] delete failed ${res.status}`);
     throw new Error(`trendpilot delete failed ${res.status} ${details}`);
   }
   return { id };
+}
+
+export function loadDoctorHints({ userId, before, current, days = 3 }) {
+  return readDayGroups({
+    table: EVENTS_VIEW, select: EVENT_FIELDS, field: 'window_from',
+    filters: [['user_id', 'eq.' + userId]], before, current, days
+  });
 }

@@ -1,5 +1,14 @@
 # Profile Module - Functional Overview
 
+## Laborkorrektur im lokalen Webstand v36
+
+Nach einer Korrektur oder Löschung der jüngsten Laborquelle liest das
+Profil den aktuellen Laborstand neu. Nur die jüngste Korrekturabfrage
+darf die Anzeige setzen. Fehlt die Stufe, bleibt die Anzeige ohne Wert.
+Ein Folgeabgleich aktualisiert abgeleitete Proteinwerte und die
+Medikationsanzeige auch bei Fehlern, ohne editierbare Profilentwürfe
+zu überschreiben. Er ist keine Speicherung des Formulars.
+
 Kurze Einordnung:
 - Zweck: zentrale Pflege persoenlicher Gesundheits- und Kontaktparameter.
 - Rolle: liefert Stammdaten, Limits, Hausarztkontakt und read-only Medication-Snapshot.

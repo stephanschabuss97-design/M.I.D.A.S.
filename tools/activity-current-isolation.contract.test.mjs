@@ -49,20 +49,52 @@ test('current product cache and local worker retain the historical protection qu
   assert.doesNotMatch(localIndex, /data-access\.js|app\/modules\/vitals-stack\/activity\/index\.js/);
   assert.doesNotMatch(index, /test-pwa|app\/modules\/vitals-stack\/activity\/index\.js/);
   assert.doesNotMatch(worker, /test-pwa|r8-local-test/);
-  assert.match(worker, /const CACHE_VERSION = 'v34'/);
+  assert.match(worker, /const CACHE_VERSION = 'v38'/);
   for (const [file, version] of [
-    ['app/app.css', 32], ['assets/js/main.js', 34],
-    ['app/modules/vitals-stack/protein/index.js', 31],
-    ['app/modules/vitals-stack/activity/v2/activity-product-controller.js', 32],
-    ['app/modules/hub/index.js', 34]
+    ['app/app.css', 38], ['assets/js/main.js', 36],
+    ['app/modules/vitals-stack/protein/index.js', 36],
+    ['app/modules/vitals-stack/activity/v2/activity-product-controller.js', 36],
+    ['app/modules/doctor-stack/doctor/corrections.js', 36],
+    ['app/modules/hub/index.js', 37],
+    ['app/modules/intake-stack/intake/index.js', 37],
+    ['app/modules/medical-events/index.js', 38],
+    ['app/supabase/index.js', 38],
+    ['assets/js/boot-auth.js', 38],
+    ['app/modules/doctor-stack/reports/index.js', 38],
+    ['app/modules/doctor-stack/doctor/index.js', 38]
   ]) {
     assert.ok(index.includes(`${file}?v=${version}`), file);
     assert.ok(worker.includes(`${file}?v=${version}`), file);
   }
+  assert.ok(stylesheet.includes('./styles/doctor.css?v=38'));
+  assert.ok(worker.includes('app/styles/doctor.css?v=38'));
+  for (const name of ['reports', 'system-comments']) {
+    assert.ok(read('app/supabase/index.js').includes('./api/' + name + '.js?v=38'));
+    assert.ok(worker.includes('app/supabase/api/' + name + '.js?v=38'));
+  }
+  assert.ok(stylesheet.includes('./styles/medical-events.css?v=37'));
+  assert.ok(worker.includes('app/styles/medical-events.css?v=37'));
+  assert.ok(worker.includes('assets/img/Medical_events.svg'));
   for (const name of ['session-shell.css', 'session-history-shell.css']) {
     assert.ok(worker.includes(`app/modules/vitals-stack/activity/v2/${name}?v=30`));
     assert.ok(stylesheet.includes(`./modules/vitals-stack/activity/v2/${name}?v=30`));
   }
+});
+
+test('T-ACT-R13-03 current Doctor loads history lazily without day deletion and exports one V3 snapshot', () => {
+  const doctor = fs.readFileSync(path.join(repo, 'app/modules/doctor-stack/doctor/index.js'), 'utf8');
+  assert.match(doctor, /if \(!detailsOpen\(\) \|\| \(tab !== 'trend' && tab !== __doctorActiveTab\)\) return/);
+  assert.match(doctor, /findActivityDay\(userId, through\)[\s\S]*consumerDataAccess\.loadSnapshot\(\{ from, to \}\)/);
+  assert.match(doctor, /activityConsumerView\.render\(/);
+  const reader = doctor.slice(doctor.indexOf('async function readPages('), doctor.indexOf('async function loadPage('));
+  assert.match(reader, /const read = tab === 'activity' \? activityPage\s*: tab === 'trend' \? api\.loadDoctorHints : api\.loadDoctorDays;/);
+  assert.match(reader, /await read\(\{ \.\.\.options, before \}\);\s*if \(!current\(\)\) throw/);
+  assert.match(doctor, /const task = readPages\(page, options\)/);
+  assert.match(doctor, /status\.textContent = busy && page\.refresh \?/);
+  assert.doesNotMatch(doctor, /deleteRemoteByType|deleteRemoteByDay|data-del-(?:activity|bp|lab|body)|onDeleteV1|controller\.setRange/);
+  assert.match(doctor, /healthExportV3\.createLoader\([\s\S]*activities: \[\]/);
+  assert.equal(doctor.match(/loadActivitySnapshot: activityAdapter\.loadSnapshot/g)?.length, 1);
+  assert.match(doctor, /await exportLoader\.load[\s\S]*dl\('gesundheitslog\.json'/);
 });
 
 // Copy only statically referenced repo files. Fixtures are read as text by the
@@ -71,7 +103,7 @@ const fixtureParent = path.join(repo, '.tmp', 'repo-cleanup');
 fs.mkdirSync(fixtureParent, { recursive: true });
 const fixture = fs.mkdtempSync(path.join(fixtureParent, 'MC-EX-01-oracle-'));
 const sources = new Set(['index.html', 'service-worker.js']);
-for (const file of Object.values(tools)) {
+for (const file of [...Object.values(tools), 'tools/activity-current-sources.mjs']) {
   for (const match of fs.readFileSync(path.join(repo, file), 'utf8').matchAll(
     /['"]((?:app|assets|public|android|backend|sql|docs|\.github)\/[^'"\n]+)['"]/g
   )) sources.add(match[1]);
@@ -84,15 +116,21 @@ for (const file of sources) {
   fs.copyFileSync(source, target);
 }
 const cases = [
+  ['r8', 'app/modules/vitals-stack/protein/index.js', (s) => s + '\n// changed', 'CURRENT_SOURCE_BINDING'],
+  ['r13', 'sql/31_Single_Event.sql', (s) => s + '\n-- changed', 'CURRENT_SOURCE_BINDING'],
+  ['r13', 'index.html', (s) => s.replace('doctor/corrections.js?v=36', 'doctor/corrections.js?v=35'), 'PRODUCT_SCRIPT_ORDER'],
+  ['r8', 'index.html', (s) => s.replace('v2/data-access.js?v=36', 'v2/data-access.js?v=30'), 'PRODUCT_V2_LOAD'],
   ['r13', 'backend/supabase/config.toml', (s) => s.replace('[functions.midas-monthly-report]\nverify_jwt = true', '[functions.midas-monthly-report]\nverify_jwt = false'), 'VERIFY_JWT_FALSE_SCOPE'],
   ['r13', 'index.html', (s) => s.replace('semantics.js?v=24', 'semantics.js?v=99'), 'R14_CAPTURE_SCRIPT_ORDER'],
   ['r8', 'index.html', (s) => s.replace('semantics.js?v=24', 'semantics.js?v=99'), 'PRODUCT_V2_LOAD'],
   ['r13', 'index.html', (s) => s.replace('  <script src="app/modules/vitals-stack/activity/v2/activity-consumer-data-access.js"></script>', ''), 'PRODUCT_MIXED_STATE'],
-  ['r13', 'service-worker.js', (s) => s.replace("CACHE_VERSION = 'v34'", "CACHE_VERSION = 'v35'"), 'WORKER_VERSION'],
+  ['r13', 'service-worker.js', (s) => s.replace("CACHE_VERSION = 'v38'", "CACHE_VERSION = 'v39'"), 'WORKER_VERSION'],
   ['r13', 'index.html', (s) => s + '\n<script src="app/modules/vitals-stack/activity/v2/test-pwa/local-test-pwa.js"></script>', 'R14_PRODUCT_LOAD'],
   ['r13', 'index.html', (s) => s + '\n<script src="app/modules/vitals-stack/activity/index.js"></script>', 'V1_CAPTURE_LOAD'],
   ['r13', 'android/app/src/main/AndroidManifest.xml', (s) => s + '\n<!-- usesCleartextTraffic="true" -->', 'NATIVE_CLEARTEXT'],
-  ['r13', '.github/workflows/protein-targets.yml', (s) => s + '\n# Authorization: forbidden-fixture', 'WORKFLOW_LEGACY_AUTH'],
+  ['r13', 'backend/supabase/functions/midas-trendpilot-scheduler/index.ts', (s) => s.replace('const ORIGIN', 'const OTHER'), 'SCHEDULER_ORIGIN'],
+  ['r13', 'backend/supabase/functions/midas-protein-scheduler/index.ts', (s) => s.replace('apikey: key', 'Authorization: key'), 'SCHEDULER_OUTBOUND_AUTH'],
+  ['r13', 'app/modules/doctor-stack/doctor/index.js', (s) => s + '\ndeleteRemoteByType(day, "bp");', 'CURRENT_SOURCE_BINDING'],
   ['r13', 'backend/supabase/functions/_shared/edge-auth.ts', (s) => s.replace('result.data.authKeyName !== name', 'result.data.authKeyName === name'), 'INCIDENT_AUTH'],
   ['r13', 'backend/supabase/functions/_shared/activity-edge-principal.ts', (s) => s.replace('server@1.4.1', 'server@9.9.9'), 'AUTH_PACKAGE_PIN'],
   ['r13', 'sql/26_Activity_Consumer_Runtime_Activation.sql', (s) => s + '\nDELETE FROM public.health_events;', 'PRODUCTIVE_SQL_DML'],

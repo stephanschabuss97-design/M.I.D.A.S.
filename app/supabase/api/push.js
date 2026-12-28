@@ -13,8 +13,8 @@
  */
 
 // SUBMODULE: imports @internal - Core-HTTP und Authentifizierung
-import { fetchWithAuth } from '../core/http.js?v=34';
-import { getUserId } from '../auth/core.js?v=34';
+import { fetchWithAuth } from '../core/http.js?v=37';
+import { getUserId } from '../auth/core.js?v=37';
 
 // SUBMODULE: globals @internal - Diagnose- und Utility-Hilfen
 const globalWindow = typeof window !== 'undefined' ? window : undefined;
@@ -59,7 +59,9 @@ export async function pushPendingToRemote() {
   if (!url) return { pushed: 0, failed: 0 };
 
   const allEntries = (await callGlobal('getAllEntries')) || [];
-  const pending = allEntries.filter((entry) => entry?.remote_id == null);
+  // A quarantined local copy may combine several sources. Never turn its
+  // partial projection into an insert or mark the original as synchronised.
+  const pending = allEntries.filter(entry => entry?.remote_id == null && !entry.hiddenParts);
 
   let pushed = 0;
   let failed = 0;
@@ -73,15 +75,23 @@ export async function pushPendingToRemote() {
         continue;
       }
       const payload = uid ? events.map((ev) => ({ ...ev, user_id: uid })) : events;
+      const skipped = { status: 409 };
       const response = await fetchWithAuth(
-        (headers) =>
-          fetch(url, {
+        async (headers) => {
+          const started = performance.now();
+          const latest = await globalWindow.AppModules.dataLocal.getPendingEntry(entry.id);
+          // Avoid dispatching a late IDB result after the HTTP attempt timed out.
+          if (performance.now() - started >= 10000 || !latest ||
+              JSON.stringify(callGlobal('toHealthEvents', latest)) !== JSON.stringify(events)) return skipped;
+          return fetch(url, {
             method: 'POST',
             headers,
             body: JSON.stringify(payload)
-        }),
+          });
+        },
         { requestUrl: url,  tag: 'pending:post', maxAttempts: 2 }
       );
+      if (response === skipped) continue;
       if (!response.ok) {
         let bodyText = '';
         try {

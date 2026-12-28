@@ -89,7 +89,11 @@ Related docs:
 
 - Fehler werden in `diag.add` protokolliert.
 - Policy: keine direkten Mutationen ohne Getter/Setter (Capture Globals).
-- Guard: Auth/Unlock State kontrolliert Zugriff auf Doctor-Ansicht.
+- Der Guard schützt Arztansicht und Ereignisse. Ab v37 bindet er den
+  Ereigniszugriff an Owner, sichtbare Seite und Gültigkeit der Sitzung.
+  Das Panel hält Entwurf und Verlauf im Arbeitsspeicher. Beim Schließen
+  kann für eine ungeklärte Anlage allein die UUID bis zur Klärung oder
+  Sperre im Modul verbleiben. Kein Eintrag im lokalen Datenpuffer.
 
 ---
 

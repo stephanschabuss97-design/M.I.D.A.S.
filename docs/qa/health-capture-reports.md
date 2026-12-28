@@ -15,7 +15,7 @@ Diese Suite besitzt aktuelle, statuslose Regressionstests mit dem Präfix
 
 - Activity, Appointments und Breath Timer
 - Capture, Charts und gesundheitsbezogene Lesepfade
-- Doctor View und Reports
+- Medizinische Ereignisse, Doctor View und Reports
 - Profile und Ticker Bar
 - fachliche Darstellung und Verarbeitung langfristiger Gesundheitsdaten
 
@@ -258,19 +258,16 @@ Die IDs bleiben historisch reserviert und werden nicht neu verwendet.
   Tastatur nutzbar und BIA-Balken, Status und Trendpfeile folgen dem Toggle.
 - Invalidiert durch: Charts, Range-Queries, A11y, Trendpilot-Bänder oder Body-Toggle.
 
-### HCR-007 - Doctor View Range und Unlock
+### HCR-007 - Einzelwerte, Verlauf und Unlock
 
 - Vertrag: [Doctor View Module Overview](<../modules/Doctor View Module Overview.md>)
 - Ebene: browser
 - Ausführung: manual
 - Wirkung: read-only
-- Voraussetzung: Doctor View ist gesperrt und Gesundheitsdaten liegen im
-  gewählten Zeitraum vor.
-- Aktion: Zugriff ohne und mit Unlock versuchen und BP, Body, Lab sowie Training
-  für einen begrenzten Zeitraum laden.
-- Erwartung: Ohne Unlock bleibt die Ansicht geschlossen; danach erscheinen nur
-  Daten des gewählten Zeitraums in der vorgesehenen Struktur.
-- Invalidiert durch: Doctor-Unlock, Range-Queries oder Doctor-View-Darstellung.
+- Voraussetzung: Geschützte Arztansicht mit Messungen und einer Tagesnotiz.
+- Aktion: Zugriff abbrechen, dann entsperren. Einzelwerte öffnen und zwischen Blutdruck, Körper, Labor und Training wechseln. Verlauf gesondert bestätigen.
+- Erwartung: Bis zum Unlock bleibt die Ansicht geschlossen. Die Liste hat keine Datumspflicht. Nur das Diagramm ist auf die bestätigte Periode begrenzt.
+- Invalidiert durch: Unlock, Detailreader, Zeitraumwahl oder Doctor-Darstellung.
 
 ### HCR-009 - Range-Bericht validiert Eingaben atomar
 
@@ -372,11 +369,11 @@ Die IDs bleiben historisch reserviert und werden nicht neu verwendet.
 - Voraussetzung: Doctor-Unlock ist verfügbar; einmal ein aktueller Bericht und
   einmal ein verifizierter Zero-State können dargestellt werden.
 - Aktion: Doctor View öffnen, Current-/Zero-State prüfen, Einzelwerte und
-  Verlauf nacheinander öffnen und einen Health Export V2 erzeugen.
+  Verlauf nacheinander öffnen und einen Health Export V3 für eine eigene Periode bestätigen.
 - Erwartung: Der aktuelle Bericht oder der ruhige Zero-State erscheint zuerst.
   Einzelwerte und Verlauf laden erst nach explizitem Öffnen; das Chart behält
   seinen Zeitraum-Snapshot. Der Export ist ein atomarer
-  `midas.health-export.v2` ohne Owner-ID oder erfundene Messzeitpunkte.
+  `midas.health-export.v3` ohne Owner-ID oder erfundene Messzeitpunkte.
 - Invalidiert durch: Doctor-Unlock, Current-Read, Lazy-State, Chart-Range,
   Exportvertrag, responsive Doctor-CSS oder Fokusführung.
 
@@ -890,6 +887,441 @@ Die IDs bleiben historisch reserviert und werden nicht neu verwendet.
 - Erwartung: ein sichtbarer range_report, User-JWT/public Header getrennt, Narrativ als Text; Singleton-/Replacementbackend separat nach HCR-015 prüfen, keine echte Report-/Gesundheitswirkung.
 - Invalidiert durch: Doctorunlock, Formlistener, Reportheader, Responseform, Lifecycle oder Renderer.
 - Cleanup: isolierten Browser-/VM-/Envzustand verwerfen; keine produktive Wirkung.
+
+### HCR-038 - Verlauf und Export sind von den Einzelwerten unabhängig
+
+- Vertrag: [Doctor View](<../modules/Doctor View Module Overview.md>), Chart-Snapshot und strikter Health Export V3.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Aktive Listener, mit und ohne Bericht. Testwerte vor, an und nach
+  den Grenzen, mehr als eine Serverseite.
+- Aktion: Über Hub, Arztansicht und Entsperrung Verlauf öffnen. Export auslösen
+  und abbrechen bzw. bestätigen. 1/400/401 Tage, Zukunft und Domänenfehler
+  prüfen. Requests und Datei vergleichen.
+- Erwartung: Beide Grenzen im Transport wirksam. Exakte Reihenmenge, kein
+  Teil-Download. Ungültig oder abgebrochen ohne Aktion. Neuer Bericht hat eigene
+  gültige Vorgabe.
+- Invalidiert durch: Datumshilfe, URL-Builder, Auth-Resume, V3, Chart oder
+  Reportdefaults.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-039 - Ältester Wert bleibt auch hinter einer Lücke erreichbar
+
+- Vertrag: [Doctor View](<../modules/Doctor View Module Overview.md>), alle vier Doctor-Tabs.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Bekannte ID-Mengen über mehr als 800 Tage mit leerem
+  Zwischenfenster, künstlich kurzen Antworten, gleichem Tag, Notiz ohne BP, V1
+  und V2.
+- Aktion: Bericht öffnen, dann Tabs nacheinander bis zum Ende scrollen.
+  Seitenkante durch BP-Tag legen. Per Tastatur nachladen. Ergebnis gegen
+  Fixture-IDs prüfen.
+- Erwartung: Vor Öffnung keine Detailanfrage. Alle erwarteten Einträge genau
+  einmal, BP getrennt, Anmerkungen korrekt, keine Datumspflicht, kein Abbruch bei
+  leerem Teilfenster. Explizites Ende.
+- Invalidiert durch: Filter, IDs, Sortierung, Snapshot, Tab- oder Scrolllogik.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-040 - Ladefehler und Sperre schützen vor veralteten Karten
+
+- Vertrag: [Doctor View](<../modules/Doctor View Module Overview.md>), Doctor-Lifecycle, getrennte Datenquellen und Session.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Gedrosselte Seiten, getrennter lokaler Teilbestand, zwei
+  Testidentitäten, Desktop und schmaler Viewport.
+- Aktion: Doppelt scrollen, Tab wechseln, Timeout, Retry, offline, Panel
+  schließen, abmelden und verspätet antworten lassen. In der offenen Liste
+  eine Änderung simulieren, die Aktualisierung fehlschlagen lassen und die
+  Antwort beim Wiederholen gezielt zurückhalten. Den Vorgang mit einer
+  lokalen Änderung und einem Lesefehler auch offline ausführen.
+- Erwartung: Keine Doppelzeile, kein Sprung, Fehler wiederholbar am selben Anker.
+  Während der Wiederholung bleibt der bisherige Wert mit Ladestatus sichtbar.
+  Erst nach der Antwort erscheint der neue Wert. Online das bestätigte
+  Listenende prüfen, offline die Kennzeichnung des Teilbestands.
+  Fehlende Quelle sichtbar. Nach Sperre weder alte Daten noch wirksame Aktionen.
+- Invalidiert durch: Lifecycle, Aktualisierungslogik, Worker, Scrollcontainer, Auth oder Fallback.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-041 - Trendpilot behält seine eigenen Zeitfenster und Aktionen
+
+- Vertrag: [Doctor View](<../modules/Doctor View Module Overview.md>), zu PT-016 ergänzende Seitenintegration.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Hinweise über einer Seitengrenze mit gleicher Startzeit,
+  simulierte lokale Antwort auf Bestätigung und Löschung.
+- Aktion: Aufklappen, weiterladen, einen Hinweis bestätigen, anderen nach
+  Rückfrage löschen, Fehler wiederholen und neu öffnen.
+- Erwartung: Jeder Hinweis einmal, Originalzeitraum erhalten, korrekte Ziel-ID
+  und Rücklesen. Keine Abhängigkeit von entfernten Datumsfeldern oder Mutation
+  eines Messwerts.
+- Invalidiert durch: Trendpilot-Abfrage, Aktionen, DOM-Bindung oder
+  Seitenbildung.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-042 - Nur die ausgewählte Quelle darf sich ändern
+
+- Vertrag: [SQL31](../../sql/31_Single_Event.sql), atomare Änderung oder Löschung über den echten Datenadapter.
+- Ebene: local-runtime
+- Ausführung: automated
+- Wirkung: disposable, isolierter Teststack mit Testowner
+- Voraussetzung: Zwei isolierte Identitäten, mehrere Typen und BP-Kontexte am
+  selben Wiener Tag sowie Nachbareinträge an UTC- und Sommerzeitgrenzen.
+- Aktion: Mit falschem Owner, Typ, Kontext und alter Version schreiben. Zwei
+  parallele Korrekturen und gezielte Löschung mit Bestandsvergleich ausführen.
+- Erwartung: Genau eine passende Mutation gewinnt, Konflikt oder fehlendes Ziel
+  erkennbar. ID stabil, Nachbarn und nicht freigegebene Felder identisch. Ohne
+  Berechtigung kein Zugriff.
+- Invalidiert durch: Auth, Mutation, RLS, Zeitbezug, Konflikt- oder
+  Rückgabevertrag.
+- Cleanup: Nur eigene Testdaten zurückrollen und Ausgangsstand prüfen.
+
+### HCR-043 - Korrektur erhält Rohwerte und medizinische Bedeutung
+
+- Vertrag: [Feldvertrag](<../modules/Capture Module Overview.md#korrekturen-in-den-einzelwerten>), Editor und bestehende Feldregeln.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Aktive Seite mit isolierter DB und echtem lokalen Transport.
+  Gültige Originale mit Nachkommastellen, optionale Lücken,
+  Teil-Body, getrennte BP-Kommentare und Tagesnotiz, Labor mit allen
+  Feldern und zweites Labor ohne optionale Werte.
+- Aktion: Je Karte öffnen, abbrechen, ungültig und gültig speichern, gezielt
+  löschen. Auch letzte Zeile einer älteren Karte per Tastatur entfernen.
+  Aktiven Listener, Request, Quelle und Anzeige erneut prüfen.
+  Bei Labor jedes Feld einzeln ändern, Kommentar leeren und erneut laden.
+  Bei parallelem Edit den konkurrierenden Originalstand stehen lassen.
+- Erwartung: Keine Mutation bei Abbruch, Konflikt oder ungültigem Feld.
+  Unveränderte Felder und Präzision bleiben erhalten. Nur gewählte Quelle
+  geändert. Labor behält Einheit, übrige Felder und Lücken. Keine
+  abgeleitete CKD-Stufe. MAP/PP stimmen mit dem bestehenden Pfad überein.
+  Fokus bleibt auf der Quelle oder ihrem sichtbaren Nachbarn, bei Leere
+  auf dem Tab.
+- Invalidiert durch: Feldmapping, Einheiten, Parser, Editor, Trigger oder
+  Rücklesen.
+- Cleanup: Isoliertes Profil und eigene DB-Fixtures zurücknehmen.
+  Unberührte Vergleichszeilen prüfen.
+
+### HCR-044 - Ein Klick bleibt auch bei Netzfehler eine Aktion
+
+- Vertrag: [Einzelwerte](<../modules/Doctor View Module Overview.md#eine-karte-korrigieren>), Mutationsstatus und lokale Kopien.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Aktive Listener, isolierte IndexedDB mit verknüpften und
+  mehrdeutigen Kopien. Antwort nach erfolgreichem Write geht verloren.
+- Aktion: Doppelklick, Timeout, Neuladen und Offlineansicht auslösen. Logout vor
+  verspäteter Antwort und sichtbaren Login bei bereits aktiver Sperre prüfen.
+  Nach Servererfolg lokalen Fehler provozieren. Zwischen Auswahl beim
+  Reconnect und Versand eine Kopie sperren, eine zweite unverändert lassen.
+- Erwartung: Kein zweiter Write, ungeklärter Stand sichtbar. Kein
+  Wiederauftauchen veralteter Werte als gültig. Andere Daten bleiben intakt, nach
+  Logout keine fremde Karte und kein blockierender Editor. Gesperrte Kopie
+  nicht versenden, die unabhängige ausstehende Zeile genau einmal senden.
+- Invalidiert durch: Listener, Retry, IndexedDB, Session, Refresh oder Cache.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-045 - Alte und aktuelle Korrekturen haben unterschiedliche Folgen
+
+- Vertrag: [Einzelwerte](<../modules/Doctor View Module Overview.md#eine-karte-korrigieren>), Profil, Protein, Trendpilot, Abendstatus, Chart, V3 und Bericht.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Alte und jüngste Messung, mit und ohne Nachfolger, aktiver
+  Doctor-Lock an/aus, isolierte Uhr, lokale Consumer mit Testdaten,
+  keine Verbindung zu produktiven Push- oder Zeitjobpfaden.
+- Aktion: Altes Gewicht ändern, neueste Labor- bzw. Körperquelle berichtigen und
+  löschen. CKD-Stufe, eGFR und Kommentar getrennt prüfen. Lokale
+  Protein- und Trendpilot-Leser am neuen Stand ausführen, ohne Zeitjob.
+  Heutige Abendmessung entfernen. Antworten zu Labor und BP zeitversetzt
+  überholen lassen. Während einer Abfrage einen Abendwert speichern,
+  die jüngere Abfrage auch scheitern lassen. Profilentwurf bei Erfolg
+  und Fehler vergleichen. Consumer und lokale Requests prüfen.
+- Erwartung: Kein historischer Input als aktuelles Gewicht. Jüngster gültiger
+  Stand oder offener Zustand, Schutzregeln wirksam. Abendstatus nach Bestand.
+  Profil und Protein lesen die maßgebliche Stufe nach ihren Regeln.
+  Trendpilot erhält den korrigierten Laborstand im passenden Fenster.
+  V3 enthält den aktualisierten Laborkommentar. Verlauf nach Geltung
+  aktualisiert, gespeicherter Bericht unverändert. Hinweis zur
+  Neuerstellung bei erfolgreicher Korrektur oder Löschung, kein falscher
+  Erfolg bei Konflikt oder Abbruch. Keine veraltete Laborstufe, keine
+  lokale Abendmeldung bei unbestätigtem Bestand. Bei bestätigter Lücke
+  erst zur regulären Bewertung melden. Medikationsfeld verlässt den
+  Ladezustand, offene Profileingaben bleiben erhalten.
+- Invalidiert durch: Datumslogik, Profil-, Protein-, Trendpilot-, Export-,
+  Incident- oder Refreshpfad.
+- Cleanup: Eigenes isoliertes Browserprofil und lokale Fixtures verwerfen.
+  Unveränderten Stand der Vergleichsdaten prüfen.
+
+### HCR-046 - Training öffnet die richtige Sitzung
+
+- Vertrag: [Activity-Historie](<../modules/Activity Module Overview.md#einzelwerte-im-lokalen-webstand-v36>) und V1-Grenze.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Gemischter Tag, V2-Ziel außerhalb der ersten History-Seite,
+  zusätzlich Recovery- und Sperrzustand.
+- Aktion: Aus Einzelwerten zu V2 wechseln, vorhandene Korrektur ausführen und
+  zurückkehren. Blockierten Übergang und V1-Löschung getrennt versuchen.
+- Erwartung: Richtige ID, genau der vorhandene V2-Writer. Entwurf bleibt
+  geschützt. V1 nur gezielte Löschung ohne V2-Wirkung, kein V1-Writer für neue
+  Einheiten. Rücksprung an derselben Stelle.
+- Invalidiert durch: ProductLifecycle, Controller, Sitzungs-ID, Recovery, V1-
+  oder V2-Mutation.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-047 - W1 lässt sich am Handy in der Karte erledigen
+
+- Vertrag: [Einzelwerte](<../modules/Doctor View Module Overview.md#eine-karte-korrigieren>) ohne Pflichtzeitraum.
+- Ebene: device
+- Ausführung: owner-observation
+- Wirkung: disposable, freigegebene isolierte Android-PWA mit Testdaten
+- Voraussetzung: G-GERÄT, Stephan am ausgewiesenen Android-Stand, isoliertes
+  Profil, lokale Testdaten und nachweislich kein Produktivtransport.
+- Aktion: Älteren Tag finden, morgens ändern, abends vergleichen, Löschung
+  abbrechen, einen Laborwert mit bestätigter Einheit korrigieren,
+  Training öffnen und zurückkehren.
+- Erwartung: Keine verdeckten Aktionen, klar erkennbares Ziel, unveränderter
+  Abend, richtige Position. Geänderter Laborwert und Einheit lesbar.
+  Bedienurteil von Stephan getrennt erfassen.
+- Invalidiert durch: Mobile CSS, Touch, Fokus, Navigation, Editor, Auth oder
+  Gerätefassung.
+- Cleanup: Eigenes Testprofil entfernen, persönlichen Zustand bewahren.
+
+## Medizinische Ereignisse
+
+Die [Modulübersicht](../modules/Medical%20Events%20Module%20Overview.md)
+beschreibt Eingaben, Zugriff, Abgleich und Lesevertrag. D31–33 und A2
+stammen aus [EEB-EX-03](../archive/EEB-EX-03%20%28DONE%29.md).
+
+### HCR-048 - Ereignisse sind zeitlich eindeutig und eigentümergebunden
+
+- Vertrag: D33, ergänzend zu BS-006/007/008/010.
+- Ebene: local-runtime
+- Ausführung: automated
+- Wirkung: disposable, isolierter Teststack mit Testowner
+- Voraussetzung: Isolierte DB, zwei Eigentümer, nicht angemeldete und anonyme
+  Requests, fester Wiener Tag.
+- Aktion: Schema und Rückweg prüfen. Eigene und fremde CRUD-Versuche, zwei
+  Einträge am selben Tag, Ende null/gleich/früher, Zukunft, Leertext, Grenzen
+  0/1/5/6 und konkurrierende Edits ausführen.
+- Erwartung: Nur eigene gültige Aktionen, neue ID pro Absicht, stabile ID bei
+  Änderung, kein verlorenes Update. Rückweg bewahrt gespeicherte Zeilen und den
+  Schutz.
+- Invalidiert durch: DDL, Policy, API-Grants, heutiger Tag, Versions- oder
+  Schreibvertrag.
+- Cleanup: Nur eigene Testdaten zurückrollen und Ausgangsstand prüfen.
+
+### HCR-049 - Der richtige geschützte Einstieg öffnet genau einmal
+
+- Vertrag: D31/D32, beide Hub-Einstiege und Guard.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Echte Hub- und Guardlistener, kontrollierte Auth-Antworten,
+  Assistant an/aus. Zugang zunächst gesperrt.
+- Aktion: Karussell und Quickbar verwenden. PIN, simulierten Passkey, Abbruch,
+  fehlenden Guard, schnellen Zielwechsel, Rückkehr und Logout während eines Reads
+  auslösen. Direkten Panelaufruf prüfen.
+- Erwartung: Kein Datenabruf oder sichtbarer Inhalt vor Freigabe. Danach nur das
+  letzte gültige Ziel einmal. Bei Sperre DOM und Zustand leer. Arztansicht und
+  Charts behalten ihren Zugang.
+- Invalidiert durch: Hubfolge, Guard, Token, Panelzustand, Auth-Reset oder
+  Resume.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-050 - Vier Felder reichen für beide Alltagsfälle
+
+- Vertrag: Eingabe, Historie, Authtransport und Wiederanlauf.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Produktformular mit echtem lokalen Transport und isolierter DB,
+  mehrere Seiten, kontrollierte Fehler, Jahreswechsel.
+- Aktion: Rückwirkend speichern, zweites Ereignis offen anlegen, Doppelklick und
+  Timeout, nach Neuladen abschließen, verschieben, Relevanz ändern, Abbruch und
+  gezielte Löschung prüfen.
+- Erwartung: Echte Geste bis Transport und Rücklesen, genau ein Datensatz je
+  Absicht, korrekte Reihenfolge, eindeutige Wirkung von 3/4 auf künftige
+  Berichte. Vor Änderung und Löschung Hinweis zum gespeicherten Stand.
+  Kein Reportzugriff, Push, zusätzlicher Dialog zur Statuspflege oder
+  Ereignistext in Diagnoseprotokollen.
+- Invalidiert durch: Feldmapping, Sessiontransport, Rücklesen, Retry, Historie
+  oder Logs.
+- Cleanup: Testprofil und eigene Datenbankzeilen entfernen, Ausgang prüfen.
+
+### HCR-051 - Das Icon führt ohne Nebenschritte zum Formular
+
+- Vertrag: D31 und A2 auf Desktop.
+- Ebene: browser
+- Ausführung: manual
+- Wirkung: disposable, isolierte Desktop-PWA mit Testdaten
+- Voraussetzung: Frische und aktualisierte PWA mit bestehendem Hub und neuem
+  Asset.
+- Aktion: Motiv im Karussell neben Terminen und Arztansicht vergleichen, per
+  Tastatur und Quickbar öffnen, schließen und zum Ausgangsfokus zurückkehren.
+- Erwartung: Eigenständig erkennbar, stimmige Größe und Kontrast, gleicher Name,
+  keine verdeckte Aktion. Ein Panel mit Eingabe und Historie, keine zweite
+  Navigation.
+- Invalidiert durch: Motiv, CSS, Worker, Beschriftung, Reihenfolge oder
+  Fokusführung.
+- Cleanup: Eigene Testinstanz und heruntergeladene Testdateien entfernen.
+
+### HCR-052 - Offenes Ereignis am Handy nachtragen und abschließen
+
+- Vertrag: A2, Entsperrung und Vier-Felder-Bedienung.
+- Ebene: device
+- Ausführung: owner-observation
+- Wirkung: disposable, freigegebene isolierte Android-PWA mit Testdaten
+- Voraussetzung: G-GERÄT, Stephan am ausgewiesenen Android-Stand, isoliertes
+  Profil, lokale Testdaten und nachweislich kein Produktivtransport.
+- Aktion: Aus dem Karussell entsperren, mit Bildschirmtastatur rückwirkend
+  erfassen, ein weiteres Ereignis offen speichern, schließen, erneut öffnen und
+  das Ende nachtragen.
+- Erwartung: Beide Wege mit vier Angaben möglich. Keine abgeschnittene Aktion,
+  verständliche Relevanz, Zugriffsschutz wie beim Arztbereich. Tatsächlich
+  genutzte Entsperrmethode und Urteil getrennt festhalten.
+- Invalidiert durch: Gerät, Unlockmethode, Tastatur, Layout, Speicherpfad oder
+  Update.
+- Cleanup: Eigenes Testprofil entfernen, persönlichen Zustand bewahren.
+
+## Arztbericht und Integration
+
+[Reports](../modules/Reports%20Module%20Overview.md) und
+[Doctor View](../modules/Doctor%20View%20Module%20Overview.md) beschreiben
+den Produktvertrag. D41–43, G-INHALT und A3 gehören zu
+[EEB-EX-04](../archive/EEB-EX-04%20%28DONE%29.md).
+Der Exportzweig ist V3. Die optional beschriebene Variante V4 bleibt außerhalb des Auftrags.
+
+### HCR-053 - Nur überlappende ausgewählte Eigenangaben erscheinen
+
+- Vertrag: D41/D42 und Ereignisleser aus W2.
+- Ebene: local-runtime
+- Ausführung: automated
+- Wirkung: disposable, lokale Fixtures
+- Voraussetzung: Isolierter Originalhandler mit kontrollierten paginierten
+  Quellen. Stufen 1–5, gleiche Starttage, Jahreswechsel, ein Tag, offene und
+  beidseitig überlappende Intervalle.
+- Aktion: Bereiche von 1 und 400 Tagen erzeugen, 401 und Zukunft ablehnen.
+  Randtage sowie Einträge davor und danach prüfen. Leere und Titel mit
+  Markupzeichen durchspielen.
+- Erwartung: Exakte geordnete Auswahl 4/5 mit Originaldaten, Klartext und
+  Herkunft, keine versteckten 1–3. Zutreffende Leere, intakter Aktivitätsblock
+  und kein Write bei ungültigem Zeitraum.
+- Invalidiert durch: Zeitsemantik, Quellfilter, Validator, Textformat oder
+  Seitenvertrag.
+- Cleanup: Eigene Fixturezustände verwerfen.
+
+### HCR-054 - Ein Fehler vor dem Ersatz schützt den gültigen Bericht
+
+- Vertrag: D41/D43, ergänzend zur produktiven HCR-015.
+- Ebene: local-runtime
+- Ausführung: automated
+- Wirkung: disposable, isolierter Teststack mit Testowner
+- Voraussetzung: Echter lokaler Handler, isolierte DB mit Testowner und
+  vorhandener Singleton-Variante sowie leerem Fall.
+- Aktion: Ereignisabruf auf Folgeseite, Rechte, Payload und Build gezielt
+  scheitern lassen. Danach Erstanlage, Ersatz und konkurrierende Erzeugung mit
+  Änderung durchspielen.
+- Erwartung: Kein Ersatz bei Fehler vor dem Write. Höchstens ein Bericht. ID und
+  ursprüngliche Anlage bleiben bei Ersatz stabil, Anker und Erstellungsstand
+  stimmen. Keine fremden Daten oder Teilmischung.
+- Invalidiert durch: Handler, Schema, RLS, RPC, Lifecycle, Vergleichsbasis oder
+  Transaktionsgrenze.
+- Cleanup: Nur eigene Testdaten zurückrollen und Ausgangsstand prüfen.
+
+### HCR-055 - Geänderte Quellen und unbekannter Stand bleiben unterscheidbar
+
+- Vertrag: S2 Aktualität, HCR-037 und W1/W2.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Gültiger Bericht mit unterschiedlichen Zeitstempeln,
+  mehrere Altkandidaten mit gleichem Periodenende, Altbericht ohne
+  `generated_at` trotz `ts` und `created_at`, zwei
+  Testkontexte, Daten außerhalb des sichtbaren Ausschnitts.
+- Aktion: Altkandidaten durch die echte Normalisierung schicken und Auswahl
+  prüfen. Bei einem einzelnen unlesbaren Bericht Abbruch und bewussten
+  Ersatz über die gelesene Identität, einen konkurrierenden Wechsel sowie
+  fehlende und mehrdeutige Identität prüfen. Vom zweiten Kontext BP im 180-Tage-Fenster, Medikation, Ereignisende
+  und Relevanz 3↔4 ändern, verschieben und löschen. Unbeteiligten Wert als
+  Kontrolle ändern. Von gleicher Ausgangslage aus getrennt auch 1 auf 2
+  ändern. Neu öffnen, Prüffehler und Refreshfehler simulieren.
+- Erwartung: Betroffene Änderungen erkennbar, kein falsches Versprechen bei
+  Altstand oder Fehler. Bisherige Altberichtsauswahl stabil. Nur belegte
+  Erstellungszeit, sonst unbekannt.
+  Keine Änderung der Anzeige durch unbeteiligte Daten
+  oder eine reine Änderung von 1 auf 2. Keine stillen Writes. Erst die
+  bestätigte Neuerstellung aktualisiert den Bericht. Ungültigen Text nie
+  anzeigen. Nur mit eindeutigem Vergleichsschlüssel ersetzen. Ein neuerer
+  Stand bleibt geschützt. Ein Refreshfehler erzeugt
+  keine Wiederholung.
+- Invalidiert durch: Vergleichsquellen, Zeitfenster, Auth, Statusanzeige, Refresh
+  oder Persistenz.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-056 - Der Download hält den vereinbarten Versionsvertrag
+
+- Vertrag: D42, G-INHALT und EX-01.
+- Ebene: browser
+- Ausführung: automated
+- Wirkung: disposable, isolierte PWA mit synthetischen Daten
+- Voraussetzung: Geprüfter V3-Verbraucher und der vereinbarte Exportzweig, valide
+  und unvollständige Quellen.
+- Aktion: Über sichtbaren Export mit eigenem Zeitraum Datei erzeugen und strikt
+  einlesen. Falls V4 vereinbart beide Versionen und fehlerhafte Ereignisquelle
+  prüfen.
+- Erwartung: V3 unverändert, ohne Ereignisse und ohne Abhängigkeit von deren
+  Read. V4 nur bei Wahl, vollständig und nur im freigegebenen Umfang. Keine Teil-
+  oder falsch etikettierte Datei.
+- Invalidiert durch: Schema, Zeitraum, Loader, Exportentscheidung oder
+  Downloadhandler.
+- Cleanup: Eigenes isoliertes Browserprofil und Fixtures verwerfen.
+
+### HCR-057 - Die drei Produkteinstiege funktionieren zusammen
+
+- Vertrag: EV-INT-04, W1–W3, gemeinsamer Bedienweg am Desktop.
+- Ebene: browser
+- Ausführung: manual
+- Wirkung: disposable, isolierte Desktop-PWA mit Testdaten
+- Voraussetzung: Integrierte Webfassung mit lokalem Handler und isolierter DB,
+  überprüfte EV-POST-01–03, leere und belegte Berichtsvariante.
+- Aktion: Im isolierten Testprofil eine Morgenmessung korrigieren,
+  eine Laborkorrektur mit eindeutigem Testwert im Berichtszeitraum prüfen,
+  Ereignis offen mit 4 erfassen, Panel schließen und Bericht
+  erzeugen. Vom gleichen Teststand aus einmal auf 3 ändern und getrennt
+  davon das Ereignis löschen. Jeweils die PWA neu laden, alten Bericht
+  prüfen und bewusst ersetzen. Verlauf und Export prüfen.
+- Erwartung: Unveränderter Abend, aktueller Laborwert in bestätigter
+  Einheit, richtige Zeitfenster und Eigenangabe trotz geschlossener Panels.
+  Vor Ersatz bleibt der alte Text erkennbar datiert, danach entfällt der
+  Eintrag in beiden Fällen auch aus den Berichtsmetadaten.
+  Keine neue App oder unbeabsichtigte Änderung. A3 getrennt belegen.
+- Invalidiert durch: Gemeinsamer Stand, Datenweg, Ladefolge, Bereichswechsel oder
+  Anzeige.
+- Cleanup: Eigene DB-Fixtures zurücknehmen, nur eigene Testinstanz und
+  heruntergeladene Testdateien entfernen.
+
+### HCR-058 - Der Arztbericht ist auf Android im Alltag lesbar
+
+- Vertrag: A3 und übergreifende Wirkung W1–W3.
+- Ebene: device
+- Ausführung: owner-observation
+- Wirkung: disposable, freigegebene isolierte Android-PWA mit Testdaten
+- Voraussetzung: G-GERÄT, Stephan am ausgewiesenen Android-Stand, isoliertes
+  Profil, lokale Testdaten und nachweislich kein Produktivtransport.
+- Aktion: Nach Entsperrung lange Eigenangabe und Zeitbezug prüfen. Vom geänderten
+  Ereignis zum Bericht zurückkehren, Hinweis und bestätigte Neuerstellung prüfen.
+  Einzelwerte danach öffnen.
+- Erwartung: Text, Herkunft, Datum und Stand klar lesbar. Keine verdeckten
+  Aktionen, kein Zwang zur Datumsauswahl bei Einzelwerten. Stephans Urteil zur
+  Übersicht und Aussagekraft festhalten.
+- Invalidiert durch: Layout, Webstand, Gerät, Guard, Inhalt oder
+  Integrationspfad.
+- Cleanup: Eigenes Testprofil entfernen, persönlichen Zustand bewahren.
 
 ## Repositorybereinigung: aktuelle und historische Isolation
 

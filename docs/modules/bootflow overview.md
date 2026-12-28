@@ -1,6 +1,24 @@
 # Bootflow Overview
 
+## Arztbericht im lokalen Webstand v38
+
+HTML und Root-Worker binden app.css mit doctor.css, Medical Events,
+Supabase-Einstieg mit reports.js und system-comments.js, boot-auth.js,
+Reports und Doctor an v38. Unveränderte Abhängigkeiten behalten ihre
+jeweilige URL. Erst nach Aktivierung von `midas-shell-v38` und Neuladen
+den neuen Stand beurteilen. Geschützte Reads und Writes gehören nicht
+in den Shell-Cache. [Reihenfolge und Rückweg](../../sql/HOW_TO.md#arztbericht-im-lokalen-webstand-v38).
+
 Purpose: single source of truth for how MIDAS boots, in which order modules are initialized, and what a new module must do to integrate safely.
+
+## Ereignisse im lokalen Webstand v37
+
+`index.html` registriert `app/modules/medical-events/index.js` vor dem Hub.
+Erst das entsperrte Panel fordert Daten an. Ohne Modul, API oder gültigen
+Guard bleibt der Einstieg geschlossen. Der aktive Root-Worker aktualisiert
+`midas-shell-v36` auf `midas-shell-v37`. Bei Änderungen HTML, CSS-Import,
+Icon, Boot-Auth, Bridge und betroffene Supabase-Imports samt Worker gemeinsam
+prüfen. Offline verfügbare Assets enthalten keine Ereignisdaten.
 
 ## 1. Why this document exists
 - Prevent hidden boot order dependencies.

@@ -4,10 +4,10 @@
  * Description: Schreibt und aktualisiert system_comment-Einträge (Trendpilot etc.) in der Tabelle health_events.
  */
 
-import { baseUrlFromRest } from '../core/client.js?v=34';
-import { fetchWithAuth } from '../core/http.js?v=34';
-import { getUserId } from '../auth/core.js?v=34';
-import { sbSelect } from './select.js?v=34';
+import { baseUrlFromRest, readSupabaseConfiguration } from '../core/client.js?v=37';
+import { fetchWithAuth, headerUser } from '../core/http.js?v=37';
+import { getUserId } from '../auth/core.js?v=37';
+import { sbSelect } from './select.js?v=37';
 
 const globalWindow = typeof window !== 'undefined' ? window : undefined;
 const diag =
@@ -126,7 +126,7 @@ const normalizeSystemCommentRow = (row = {}, fallbackMetric = 'bp') => {
     reportMonth: payload.month || null,
     reportMonthLabel: payload.month_label || null,
     reportCreatedAt: payload.created_at || payload.generated_at || row.ts || null,
-    reportGeneratedAt: payload.generated_at || payload.created_at || row.ts || null,
+    reportGeneratedAt: payload.generated_at || null,
     subtype: payload.subtype || null,
     period,
     reportType: payload.report_type || payload.subtype || null,
@@ -192,7 +192,28 @@ export async function fetchSystemCommentsRange({
   return rows.map((row) => normalizeSystemCommentRow(row, metric));
 }
 
+// Unlike generic comment reads, the protected report must stay within the
+// unlocked session through response consumption and bypass HTTP caches.
+async function readReportPage({ owner, current }, filters, order, limit, offset) {
+  const config = await readSupabaseConfiguration();
+  if (!config || !current()) throw new Error('report-unavailable');
+  const url = new URL(config.base + '/rest/v1/health_events');
+  for (const [key, value] of filters) url.searchParams.append(key, value);
+  url.searchParams.set('select', 'id,day,ts,payload');
+  url.searchParams.set('order', order);
+  url.searchParams.set('limit', String(limit));
+  url.searchParams.set('offset', String(offset));
+  const result = await fetchWithAuth(async headers => {
+    if (!current() || !owner || headerUser(headers) !== owner) throw new Error('report-locked');
+    const res = await fetch(url, { headers, cache: 'no-store', redirect: 'error' });
+    return { status: res.status, data: res.ok ? await res.json() : null };
+  }, { requestUrl: url.href, tag: 'doctor-report-read', maxAttempts: 0, retry401: false });
+  if (!current() || result.status !== 200 || !Array.isArray(result.data)) throw new Error('report-read');
+  return result.data;
+}
+
 export async function fetchSystemCommentsBySubtype({
+  scope,
   from,
   to,
   subtype,
@@ -202,6 +223,7 @@ export async function fetchSystemCommentsBySubtype({
 } = {}) {
   if (!subtype) throw new Error('system-comment subtype fetch: subtype required');
   const userId = await getUserId();
+  if (!userId && subtype === 'range_report') throw new Error('report-locked');
   if (!userId) return [];
   const filters = [
     ['user_id', `eq.${userId}`],
@@ -210,6 +232,11 @@ export async function fetchSystemCommentsBySubtype({
   ];
   if (from) filters.push(['day', `gte.${from}`]);
   if (to) filters.push(['day', `lte.${to}`]);
+  if (subtype === 'range_report') {
+    if (!scope?.current() || scope.owner !== userId) throw new Error('report-locked');
+    const page = await readReportPage(scope, filters, order, limit, offset);
+    return page.map(row => normalizeSystemCommentRow(row));
+  }
   const rows = await sbSelect({
     table: TABLE_NAME,
     select: 'id,day,ts,payload',

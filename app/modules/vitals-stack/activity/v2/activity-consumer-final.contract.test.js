@@ -67,9 +67,12 @@ test('T-ACT-R11-09 SQL 16 mirrors only the exact canonical SQL 25 postimage', ()
   );
 });
 
-test('T-ACT-R14-04 keeps R13 readers, Doctor, Edge and the V1 rollback source exact', () => {
+test('T-ACT-R14-04 keeps R13 readers, Doctor, Edge and the V1 rollback source exact', async () => {
+  const { web } = await import('../../../../../tools/activity-current-sources.mjs');
   for (const [relativePath, expectedHash] of Object.entries(readerHashes)) {
-    if (relativePath === 'backend/supabase/functions/midas-monthly-report/index.ts') {
+    if (Object.hasOwn(web, relativePath)) {
+      assert.equal(createHash('sha256').update(read(relativePath).replace(/\r\n/g, '\n')).digest('hex'), web[relativePath]);
+    } else if (relativePath === 'backend/supabase/functions/midas-monthly-report/index.ts') {
       // D32/D33 superseded the historical R14 handler; accepted source is bound.
       const baseline = execFileSync('git', ['show',
         `c2e147ef046764d5428f16b71332d4e4d1965356:${relativePath}`],
@@ -84,14 +87,14 @@ test('T-ACT-R14-04 keeps R13 readers, Doctor, Edge and the V1 rollback source ex
   for (const relativePath of [
     'app/modules/vitals-stack/activity/v2/activity-consumer.js',
     'app/modules/vitals-stack/activity/v2/activity-consumer-data-access.js',
-    'app/modules/doctor-stack/doctor/activity-consumer-view.js',
+    'app/modules/doctor-stack/doctor/activity-consumer-view.js?v=36',
     'app/modules/doctor-stack/doctor/health-export-v3.js'
   ]) {
     assert.equal(indexSource.split(`src="${relativePath}"`).length - 1, 1);
     assert.equal(workerSource.split(`toUrl('${relativePath}')`).length - 1, 1);
   }
   assert.doesNotMatch(indexSource, /src="app\/modules\/vitals-stack\/activity\/index\.js"/);
-  assert.match(workerSource, /const CACHE_VERSION = 'v34'/);
+  assert.match(workerSource, /const CACHE_VERSION = 'v38'/);
 });
 
 test('T-ACT-R14-04 integrated isolation activates only the planned R14/R13 product loads', () => {

@@ -33,8 +33,8 @@
       const restUrl = String(payload?.restUrl || '').trim();
       const supabaseUrl = String(payload?.supabaseUrl || '').trim();
       const { normalizePublicKey } = await import(new URL('app/supabase/core/public-key.js?v=34', globalWindow.document.baseURI).href);
-      const { supabaseState } = await import(new URL('app/supabase/core/state.js?v=34', globalWindow.document.baseURI).href);
-      const { resetSupabaseClient, baseUrlFromRest } = await import(new URL('app/supabase/core/client.js?v=34', globalWindow.document.baseURI).href);
+      const { supabaseState } = await import(new URL('app/supabase/core/state.js?v=37', globalWindow.document.baseURI).href);
+      const { resetSupabaseClient, baseUrlFromRest } = await import(new URL('app/supabase/core/client.js?v=37', globalWindow.document.baseURI).href);
       const anonKey = normalizePublicKey(payload?.anonKey);
       const accessToken = String(payload?.accessToken || '').trim();
       const refreshToken = String(payload?.refreshToken || '').trim();

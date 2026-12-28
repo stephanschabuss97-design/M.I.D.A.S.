@@ -35,6 +35,7 @@
     'preflightSessionCommit',
     'discardRecoveredSession',
     'openHistory',
+    'openHistorySession',
     'openExport',
     'requestClose',
     'setAuthenticated',
@@ -1239,8 +1240,8 @@
       return deepFreeze({
         listSessions: options.dataAccess.listSessions,
         loadSessionDetail: options.dataAccess.loadSessionDetail,
-        replaceSession: options.dataAccess.replaceSession,
-        deleteSession: options.dataAccess.deleteSession
+        replaceSession: request => options.dataAccess.replaceSession(request, doctorSession?.current),
+        deleteSession: request => options.dataAccess.deleteSession(request, doctorSession?.current)
       });
     }
 
@@ -1290,12 +1291,14 @@
         let previousCorrection = null;
         let previousDeletion = null;
         unsubscribe = controller.subscribe((next) => {
-          if (!destroyed && authenticated) {
+          if (!destroyed && authenticated && (!doctorSession || doctorSession.current())) {
             if (next.correction.status === 'confirmed' && previousCorrection !== 'confirmed') {
+              if (doctorSession) doctorSession.changed = true;
               refreshProtein('activity_correction');
               Promise.resolve().then(() => options.refreshActivityConsumers()).catch(() => {});
             }
             if (next.deletion.status === 'confirmed' && previousDeletion !== 'confirmed') {
+              if (doctorSession) doctorSession.changed = true;
               refreshProtein('activity_delete');
               Promise.resolve().then(() => options.refreshActivityConsumers()).catch(() => {});
             }
@@ -1327,6 +1330,30 @@
       historyBackButton = backButton;
     }
 
+    // The Doctor shortcut must not replace an unfinished history edit, an
+    // unresolved mutation or any recovery slot. Recheck after the detail read.
+    let doctorSession = null;
+    function openHistorySession(id, day, current, onReturn) {
+      requireAuthenticated();
+      return runLifecycle(async () => {
+        const available = () => current() && authenticated && !destroyed && !templateBusy &&
+          stateSnapshot.state === 'idle' && currentRecoveryState()?.state === 'empty';
+        if (!available() || doctorSession) return false;
+        ensureHistory();
+        const previous = historyController.getState();
+        if (previous.mutation_busy || previous.correction.working_copy || previous.deletion.context ||
+            previous.correction.retry_mode || previous.deletion.retry_mode) return false;
+        historyController.refreshAdmission();
+        const { detail } = await historyController.openDetail(id);
+        if (!available() || detail.status !== 'ready' || detail.value.session_id !== id ||
+            detail.value.day !== day || !historyController.openCorrection()) return false;
+        doctorSession = { onReturn, current, changed: false };
+        historyBackButton.textContent = 'Zurück zu Einzelwerten';
+        reconcileProductState('history');
+        return true;
+      });
+    }
+
     function openHistory() {
       requireAuthenticated();
       return runLifecycle(async () => {
@@ -1342,6 +1369,25 @@
 
     function closeHistory() {
       if (destroyed || stateSnapshot.active_surface !== 'history') return false;
+      if (doctorSession) {
+        const { current, onReturn, changed } = doctorSession;
+        if (!current()) {
+          teardownHistory();
+          reconcileProductState('entry');
+          return true;
+        }
+        const state = historyController.getState();
+        if (state.mutation_busy) return false;
+        if (!historyController.closeDetail()) {
+          options.historyHost.querySelector('[data-action="correction-cancel-close"]')?.focus();
+          return false;
+        }
+        doctorSession = null;
+        historyBackButton.textContent = 'Zurück zum Training';
+        reconcileProductState('entry');
+        if (current()) onReturn(changed);
+        return true;
+      }
       reconcileProductState('entry');
       ui.history.focus();
       return true;
@@ -1522,7 +1568,7 @@
       while (host.firstChild) host.removeChild(host.firstChild);
     }
 
-    function teardownSecondarySurfaces() {
+    function teardownHistory() {
       unsubscribeHistory?.();
       unsubscribeHistory = null;
       try {
@@ -1538,8 +1584,13 @@
       }
       historyBackButton = null;
       historyShellController = null;
+      doctorSession = null;
       historyController = null;
       clearHost(options.historyHost);
+    }
+
+    function teardownSecondarySurfaces() {
+      teardownHistory();
       try {
         exportBackButton?.removeEventListener('click', closeExport);
         exportShellController?.destroy();
@@ -1677,6 +1728,7 @@
       preflightSessionCommit,
       discardRecoveredSession,
       openHistory,
+      openHistorySession,
       openExport,
       requestClose,
       setAuthenticated,

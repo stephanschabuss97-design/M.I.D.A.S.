@@ -596,7 +596,7 @@
       correctionTitle.tabIndex = -1;
       correctionTitle.dataset.focusKey = 'correction-title';
       copy.append(
-        text(document, 'p', 'activity-v2-history-eyebrow', 'KORREKTUR'),
+        text(document, 'p', 'activity-v2-history-eyebrow', formatDay(state.detail.value.day)),
         correctionTitle
       );
       header.append(
@@ -721,16 +721,12 @@
       }
       column.append(form);
 
-      if (!current.valid) {
-        const invalid = text(
-          document,
-          'p',
-          'activity-v2-history-inline-error',
-          'Bitte alle Pflichtwerte gültig ausfüllen.'
-        );
-        invalid.setAttribute('role', 'alert');
-        column.append(invalid);
-      }
+      const invalid = text(document, 'p', 'activity-v2-history-inline-error',
+        'Bitte alle Pflichtwerte gültig ausfüllen.');
+      invalid.setAttribute('role', 'alert');
+      invalid.dataset.correctionInvalid = 'true';
+      invalid.hidden = current.valid;
+      column.append(invalid);
       const actions = document.createElement('div');
       actions.className = 'activity-v2-history-actions';
       actions.append(
@@ -1160,16 +1156,13 @@
         render();
         return;
       }
+      // Replacing controls on blur loses the click between pointerdown and up.
+      const invalid = rootElement.querySelector('[data-correction-invalid]');
+      if (invalid) invalid.hidden = state.correction.valid;
       const save = rootElement.querySelector('[data-action="correction-save"]');
       if (save) {
         save.disabled =
           state.mutation_busy || !state.correction.valid || !state.correction.dirty;
-      }
-    }
-
-    function onChange(event) {
-      if (event.target?.dataset?.correctionField && rootElement.contains(event.target)) {
-        render();
       }
     }
 
@@ -1182,7 +1175,6 @@
 
     rootElement.addEventListener('click', onClick);
     rootElement.addEventListener('input', onInput);
-    rootElement.addEventListener('change', onChange);
     host.appendChild(rootElement);
     try {
       unsubscribe = controller.subscribe((nextState) => {
@@ -1207,7 +1199,6 @@
       unsubscribe = null;
       rootElement.removeEventListener('click', onClick);
       rootElement.removeEventListener('input', onInput);
-      rootElement.removeEventListener('change', onChange);
       rootElement.remove();
       if (error instanceof ActivityV2SessionHistoryShellError) throw error;
       fail('INVALID_CONTROLLER');
@@ -1229,7 +1220,6 @@
       unsubscribe = null;
       rootElement.removeEventListener('click', onClick);
       rootElement.removeEventListener('input', onInput);
-      rootElement.removeEventListener('change', onChange);
       rootElement.remove();
     }
 
