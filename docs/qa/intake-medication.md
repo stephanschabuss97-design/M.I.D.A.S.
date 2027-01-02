@@ -257,3 +257,6 @@ Diese Suite besitzt aktuelle, statuslose Regressionstests mit dem Präfix
 - Invalidiert durch: Body-Hook, Activity-Fenster, SQL27-Projektion,
   Activityrefresh, Protein-Faktor oder Consumer.
 - Cleanup: Isolierte Body-, Activity- und Profil-Fixtures verwerfen.
+
+**NEXUS · FROZEN.** IM-014 und IM-015 bleiben reserviert.
+Die Fallbeschreibungen liegen im [lokalen Archiv](../reference/development/MIDAS%20MCP%20und%20DOT.md).

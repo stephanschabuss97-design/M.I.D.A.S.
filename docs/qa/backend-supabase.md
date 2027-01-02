@@ -325,6 +325,9 @@ Diese Suite besitzt aktuelle, statuslose Regressionstests mit dem Präfix
 - Cleanup: isolierten Browser-/VM-/Envzustand verwerfen; keine produktive
   Wirkung.
 
+**NEXUS · FROZEN.** BS-017 bis BS-023 bleiben reserviert.
+Die Fallbeschreibungen liegen im [lokalen Archiv](../reference/development/MIDAS%20MCP%20und%20DOT.md).
+
 [ref-2]: ../archive/MIDAS%20Activity%20V2%20C4%20Activity%20Truth%20and%20Protein%20Relevance%20Evidence%20%28DONE%29.md
 [ref-3]: ../archive/MIDAS%20Activity%20V2%20C2%20Catalog%20Version%202%20Contract%20%28DONE%29.md
 [ref-4]: ../archive/MIDAS%20Activity%20V2%20C2%20Catalog%20Version%202%20Studio%20Vocabulary%20Evidence%20%28DONE%29.md

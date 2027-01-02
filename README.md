@@ -464,6 +464,7 @@ Gesundheits-Logger" beschrieben.
 <!-- markdownlint-disable MD013 -->
 | Bereich | Zweck | Overview |
 | ------- | ----- | -------- |
+| NEXUS / MCP-Integration (FROZEN) | Synthetischer Versuch, keine Produktabhängigkeit | [Prüfprotokoll](docs/reference/development/MIDAS%20MCP%20und%20DOT.md) · lokal `.nexus/README.md` |
 | KASRKIN | Betriebsfreeze seit 2026-10-12; MIDAS ist entbunden und arbeitet ohne KASRKIN | [KASRKIN Source][ref-24] · [Integration][ref-25] |
 <!-- markdownlint-enable MD013 -->
 

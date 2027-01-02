@@ -1331,6 +1331,9 @@ Der Exportzweig ist V3. Die optional beschriebene Variante V4 bleibt außerhalb 
   Integrationspfad.
 - Cleanup: Eigenes Testprofil entfernen, persönlichen Zustand bewahren.
 
+**NEXUS · FROZEN.** HCR-059 und HCR-060 bleiben reserviert.
+Die Fallbeschreibungen liegen im [lokalen Archiv](../reference/development/MIDAS%20MCP%20und%20DOT.md).
+
 ## Repositorybereinigung: aktuelle und historische Isolation
 
 Aktuelle lokale Isolation wird mit R8/R13 `--current` geprüft. Die bisherigen

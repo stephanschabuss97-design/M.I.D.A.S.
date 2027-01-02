@@ -58,3 +58,6 @@ MIDAS-Recovery_*.7z.sha256
 **/recovery-manifest.json
 **/recovery-config-inventory.md
 **/files.sha256
+
+# Private NEXUS archive (local only)
+/.nexus/
